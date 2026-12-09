@@ -18,7 +18,7 @@
 // 무시하고 옛 index.html 스냅샷을 계속 띄움 → 새 버전 감지 시 1회 강제 reload.
 // ⚠️ 배포할 때 코드가 바뀌면 이 APP_BUILD 값을 반드시 올릴 것 (예: 날짜+일련번호).
 // ℹ️ reload 는 코드만 갱신 — Firebase 주소(wm_fb_url)·로그인 세션(wm_session)은 localStorage 라 유지됨(재로그인 불필요).
-const APP_BUILD = '2026-12-07-03';
+const APP_BUILD = '2026-12-09-01';
 // index.html 앞부분만 Range 로 가져와 최신 APP_BUILD 추출. ?_=타임스탬프 + no-store 로 캐시 우회.
 function _fetchLatestBuild(){
   return fetch(location.pathname + '?_=' + Date.now(), { cache: 'no-store', headers: { 'Range': 'bytes=0-3000' } })
@@ -234,7 +234,7 @@ function _forceUpdate(){
 <!-- Babel 은 컴파일 캐시가 없을 때만 아래 부트스트랩이 동적으로 불러옴 (폰 첫 로딩 단축) -->
 </head><body style="margin:0;padding:0;background:#F5F6F4;font-family:'Pretendard','Apple SD Gothic Neo','Noto Sans KR',sans-serif">
 <div id="loading" style="display:flex;align-items:center;justify-content:center;height:100vh;flex-direction:column;gap:16px;background:#F5F6F4;font-family:sans-serif">
-  <img src="logo-full.png" alt="K&amp;M Tiling" style="width:170px;height:auto"/>
+  <img src="logo-full.png?v=20261209" alt="K&amp;M Tiling" style="width:170px;height:auto"/>
   <p style="color:#8891a8;font-weight:600;font-size:14px" id="loadmsg">K&M WorkLog 로딩 중...</p>
 </div>
 <div id="root" style="display:none"></div>
@@ -4207,7 +4207,7 @@ function LoginScreen({ onLogin }) {
     <div style={styles.loginWrap}>
       <div style={styles.loginBox}>
         <div style={styles.loginLogo}>
-          <img src="logo-full.png" alt="K&M Tiling" style={styles.logoImg}/>
+          <img src="logo-full.png?v=20261209" alt="K&M Tiling" style={styles.logoImg}/>
           <div style={styles.logoRule}/>
           <h1 style={styles.logoTitle}>WorkLog</h1>
           <p style={styles.logoSub}>근무일지 · 연차 관리</p>
@@ -5488,11 +5488,11 @@ function App() {
   const clearData=()=>{gotRef.current={};selfRef.current=null;dirRef.current={};scopeRef.current=null;leavesRef.current={};logsRef.current=[];setDataReady(false);setUsers([]);setLogs([]);setLeaves({});};
   const logout=async()=>{liveWantedRef.current=false;stopLive();clearData();fbSignOut();await sessionRemove();setSession(null);};
 
-  if(!ready)return(<div style={{ minHeight:"100dvh",display:"flex",alignItems:"center",justifyContent:"center",background:"#F5F6F4" }}><div style={{ textAlign:"center" }}><img src="logo-full.png" alt="K&M Tiling" style={{ width:170,height:"auto",marginBottom:14 }}/><p style={{ color:"#8891a8",fontWeight:600,fontSize:14 }}>WorkLog 로딩 중...</p></div></div>);
+  if(!ready)return(<div style={{ minHeight:"100dvh",display:"flex",alignItems:"center",justifyContent:"center",background:"#F5F6F4" }}><div style={{ textAlign:"center" }}><img src="logo-full.png?v=20261209" alt="K&M Tiling" style={{ width:170,height:"auto",marginBottom:14 }}/><p style={{ color:"#8891a8",fontWeight:600,fontSize:14 }}>WorkLog 로딩 중...</p></div></div>);
   if(!getFbUrl())return(<FirebaseSetup onDone={async(url)=>{setFbUrl(url);_fbUrl=url;const r=await loadFromFb();if(!r.any){await saveFb(SEED_USERS,[],SEED_LEAVES);}startLive();setFbConfigured(true);}}/>);
   if(!session)return<LoginScreen onLogin={login}/>;
   // 핵심 데이터(직원·근무일지·연차)가 다 로드되기 전엔 잘못된 수치(연차/미제출 등)가 잠깐 보이므로 로딩 표시
-  if(!dataReady)return(<div style={{ minHeight:"100dvh",display:"flex",alignItems:"center",justifyContent:"center",background:"#F5F6F4" }}><div style={{ textAlign:"center" }}><img src="logo-full.png" alt="K&M Tiling" style={{ width:170,height:"auto",marginBottom:14 }}/><p style={{ color:"#8891a8",fontWeight:600,fontSize:14 }}>데이터 불러오는 중...</p><p style={{ color:"#9aa3b5",fontSize:12,marginTop:4 }}>잠시만 기다려주세요</p></div></div>);
+  if(!dataReady)return(<div style={{ minHeight:"100dvh",display:"flex",alignItems:"center",justifyContent:"center",background:"#F5F6F4" }}><div style={{ textAlign:"center" }}><img src="logo-full.png?v=20261209" alt="K&M Tiling" style={{ width:170,height:"auto",marginBottom:14 }}/><p style={{ color:"#8891a8",fontWeight:600,fontSize:14 }}>데이터 불러오는 중...</p><p style={{ color:"#9aa3b5",fontSize:12,marginTop:4 }}>잠시만 기다려주세요</p></div></div>);
 
   const currentUser=users.find(u=>u.id===session.id)||session;
   // 퇴사 처리된 계정은 이미 로그인돼 있어도 접근 차단 (users 는 30초마다 갱신되므로 곧 반영됨)
