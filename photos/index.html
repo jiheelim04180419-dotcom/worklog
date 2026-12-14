@@ -233,7 +233,7 @@ input,textarea,select{font-family:inherit;font-size:16px}
 <div id="toast" class="toast"></div>
 <datalist id="builder-list"></datalist>
 <script>
-const APP_BUILD='2026-12-09-02';
+const APP_BUILD='2026-12-14-01';
 // 글 작성칸(textarea) 내용에 맞춰 자동으로 늘어남 (최대 화면 60%)
 function autoGrowTA(t){t.style.height='auto';t.style.height=Math.min(t.scrollHeight+3,window.innerHeight*0.6)+'px';}
 document.addEventListener('input',function(ev){if(ev.target&&ev.target.tagName==='TEXTAREA')autoGrowTA(ev.target);});
@@ -1268,12 +1268,20 @@ document.addEventListener('visibilitychange',async()=>{if(!document.hidden){if(S
 
 // Android/Galaxy back button: close the open sheet/viewer or step back to the site list instead of exiting the app.
 try{history.scrollRestoration='manual';}catch(e){}   // we restore the list position ourselves
+// Chrome/Samsung Internet skip history entries that were added without a user tap ("history intervention"),
+// so a guard pushed at page load or right after a back press can be jumped over and the app closes.
+// Fix: (re)arm the guard entries right after a real tap, when the browser counts them as genuine.
+let backArmed=0;            // guard entries pushed during a user tap (not skippable)
 function backGuard(){try{history.pushState({sl:1},'');}catch(e){}}
+function backNeed(){return 1+(S.user&&S.pid?1:0)+document.querySelectorAll('.modal,.viewer').length;}
+function armBack(){setTimeout(function(){if(backArmed<backNeed()){backGuard();backArmed++;}},0);} // one per tap: Chrome only honours one entry per user activation
+['click','touchend','keydown'].forEach(function(ev){window.addEventListener(ev,armBack,true);});
 window.addEventListener('popstate',function(){
+  if(backArmed>0)backArmed--;
   const ov=document.querySelectorAll('.modal,.viewer');
   if(ov.length){ov[ov.length-1].remove();}
   else if(S.user&&S.pid){openProjects();}
-  backGuard(); // always keep a state on the stack so a stray back press never quits the app
+  backGuard(); // best effort; the next tap re-arms properly
 });
 backGuard();
 </script>
