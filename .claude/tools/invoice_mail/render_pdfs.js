@@ -15,7 +15,7 @@ const srv = http.createServer((req, res) => {
 }).listen(0, async () => {
   const port = srv.address().port;
   const browser = await chromium.launch();
-  const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 } });
+  const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 }, timezoneId: 'Australia/Sydney' });
   await ctx.route('**/*', r => {
     const u = r.request().url();
     const m = u.match(/cdn\.jsdelivr\.net\/npm\/([^/]+)\//);
