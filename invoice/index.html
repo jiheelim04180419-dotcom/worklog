@@ -22,7 +22,7 @@
 // 🔄 앱 셸 자동 업데이트 (service worker 없이). iOS 홈화면 standalone 앱은 meta no-cache 를
 // 무시하고 옛 index.html 스냅샷을 계속 띄움 → 새 버전 감지 시 1회 강제 reload.
 // ⚠️ 배포할 때 코드가 바뀌면 이 APP_BUILD 값을 반드시 올릴 것 (예: 날짜+일련번호).
-const APP_BUILD = '2026-12-09-02';
+const APP_BUILD = '2026-12-17-01';
 // index.html 앞부분만 Range 로 가져와 최신 APP_BUILD 추출(700KB 통다운로드 회피, 단일 소스 유지).
 // ?_=타임스탬프 + no-store 로 캐시 우회. CDN 이 206 미지원이면 200(전체)이라도 파싱은 됨.
 function _fetchLatestBuild(){
@@ -7616,6 +7616,8 @@ function _buildInvoiceJsPdf(canvas) {
 
 // Subcontractor Statement 를 채워 PDF 바이트(Uint8Array) 로 반환 (다운로드 없이). 실패 시 throw.
 //   openSubcontractorStatement 의 pdf-lib 채우기 로직과 동일 — 패키지 병합에서 재사용.
+// Statement 서명 날짜용 오늘 날짜 (기기 시간대 = 시드니). 전역 today 는 UTC 라 시드니 오전 11시 전엔 하루 전으로 나옴.
+function _stmtLocalToday() { const d = new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 async function _buildStatementBytes(inv, b, co) {
   if (typeof PDFLib === 'undefined') throw new Error('PDF 라이브러리(PDFLib) 미로드');
   const fAuS = s => { if (!s) return ['','','']; const [y,m,d]=(s||'').split('-'); return [d||'',m||'',(y||'').slice(-2)]; };
@@ -7624,7 +7626,7 @@ async function _buildStatementBytes(inv, b, co) {
   const [td,tm,ty]=fAuS(inv.invoiceDate||today);
   const [pd,pm,py]=fAuS(inv.invoiceDate||today);
   const [insd,insm,insy]=fAuS(co.insuranceIssueDate||co.insuranceDate||'');
-  const [sd,sm,sy]=fAuS(today);
+  const [sd,sm,sy]=fAuS(_stmtLocalToday());
   const contractRef = inv.contractNumber || inv.projectName || inv.address || '';
   const addr = (co.address||'').split(/[,\n]/).map(s=>s.trim()).filter(Boolean).join(', ');
   const tplResp = await fetch('/worklog/invoice/subcontractor_statement_template.pdf', { cache: 'no-cache' });
@@ -7649,6 +7651,8 @@ async function _buildStatementBytes(inv, b, co) {
       pdfDoc.getPages()[0].drawImage(sigImg,{x:boxX+(boxW-dw)/2,y:boxY+(boxH-dh)/2,width:dw,height:dh});
     } catch(e){ console.warn('서명 삽입 실패(무시):',e); }
   }
+  // 평탄화: 안 하면 아이폰 등 뷰어가 날짜 칸(dd/mm/yy)을 다시 그리면서 한 글자만 보임 (2026-12-17)
+  form.flatten();
   return await pdfDoc.save();
 }
 
@@ -7754,7 +7758,7 @@ function restoreDocTitle() {
 async function _renascentStatement(inv, b) {
   if (typeof PDFLib === 'undefined') return alert('PDF 라이브러리 로드 실패. 페이지 새로고침 후 다시 시도해주세요.');
   const project = (inv.projectName || inv.address || '').trim();
-  const d = new Date(today + 'T00:00:00');
+  const d = new Date(_stmtLocalToday() + 'T00:00:00');
   const dateStr = String(d.getDate()).padStart(2,'0') + '/' + String(d.getMonth()+1).padStart(2,'0') + '/' + d.getFullYear();
   try {
     const resp = await fetch('/worklog/invoice/renascent_statement_template.pdf', { cache: 'no-cache' });
@@ -7832,7 +7836,7 @@ async function openSubcontractorStatement(invId) {
   // (b) 보험 발급일 — insuranceIssueDate 우선, 없으면 기존 insuranceDate 사용 (이전 데이터 호환)
   const insIssue = co.insuranceIssueDate || co.insuranceDate || '';
   const [insd, insm, insy] = fAuS(insIssue);
-  const [sd, sm, sy] = fAuS(today);
+  const [sd, sm, sy] = fAuS(_stmtLocalToday());
   const contractRef = inv.contractNumber || inv.projectName || inv.address || '';
   const addr = (co.address||'').split(/[,\n]/).map(s=>s.trim()).filter(Boolean).join(', ');
 
@@ -7900,8 +7904,8 @@ async function openSubcontractorStatement(invId) {
 
     // 4) 폼 평탄화(필드 더이상 편집 불가) 후 다운로드
     // 평탄화하면 PDF 뷰어들이 다른 모양으로 렌더링하지 않고 일관됨. 단점은 수정 불가.
-    // → 일단 평탄화 안 함. 빌더 측에서 한 번 더 확인할 여지를 남김.
-    // form.flatten();
+    // 2026-12-17: 평탄화 안 하면 아이폰 등 뷰어가 날짜 칸을 다시 그리면서 한 글자만 보여서 평탄화함.
+    form.flatten();
 
     const out = await pdfDoc.save();
     const blob = new Blob([out], { type: 'application/pdf' });
