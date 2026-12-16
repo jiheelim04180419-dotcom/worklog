@@ -7758,7 +7758,7 @@ function restoreDocTitle() {
 async function _renascentStatement(inv, b) {
   if (typeof PDFLib === 'undefined') return alert('PDF 라이브러리 로드 실패. 페이지 새로고침 후 다시 시도해주세요.');
   const project = (inv.projectName || inv.address || '').trim();
-  const d = new Date(today + 'T00:00:00');
+  const d = new Date(_stmtLocalToday() + 'T00:00:00');
   const dateStr = String(d.getDate()).padStart(2,'0') + '/' + String(d.getMonth()+1).padStart(2,'0') + '/' + d.getFullYear();
   try {
     const resp = await fetch('/worklog/invoice/renascent_statement_template.pdf', { cache: 'no-cache' });
