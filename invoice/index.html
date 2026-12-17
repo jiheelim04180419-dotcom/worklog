@@ -22,7 +22,7 @@
 // 🔄 앱 셸 자동 업데이트 (service worker 없이). iOS 홈화면 standalone 앱은 meta no-cache 를
 // 무시하고 옛 index.html 스냅샷을 계속 띄움 → 새 버전 감지 시 1회 강제 reload.
 // ⚠️ 배포할 때 코드가 바뀌면 이 APP_BUILD 값을 반드시 올릴 것 (예: 날짜+일련번호).
-const APP_BUILD = '2026-12-17-01';
+const APP_BUILD = '2026-12-17-02';
 // index.html 앞부분만 Range 로 가져와 최신 APP_BUILD 추출(700KB 통다운로드 회피, 단일 소스 유지).
 // ?_=타임스탬프 + no-store 로 캐시 우회. CDN 이 206 미지원이면 200(전체)이라도 파싱은 됨.
 function _fetchLatestBuild(){
@@ -10141,7 +10141,20 @@ function renderStats() {
       quarterly[key] = (quarterly[key]||0) + v;
     });
     // FY-Q 순서로 정렬 ("FY26-Q3" < "FY26-Q4" < "FY27-Q1")
-    sortedM = Object.entries(quarterly).sort((a,b)=>a[0].localeCompare(b[0])).slice(-8);
+    // 전체 기간 표시 — 첫 입금 분기부터 이번 분기까지, 입금 없는 분기도 0으로 채움 (좌우 슬라이드)
+    const _qk = Object.keys(quarterly).sort();
+    if (_qk.length) {
+      const _tq0 = auQuarter(parseInt(today.slice(0,4)), parseInt(today.slice(5,7)));
+      let fy = 2000 + parseInt(_qk[0].slice(2,4)), q = parseInt(_qk[0].slice(-1));
+      const lastK = [_qk[_qk.length-1], `FY${String(_tq0.fy).slice(-2)}-Q${_tq0.q}`].sort()[1];
+      for (let k = ''; k !== lastK; ) {
+        k = `FY${String(fy).slice(-2)}-Q${q}`;
+        if (!(k in quarterly)) quarterly[k] = 0;
+        if (++q > 4) { q = 1; fy++; }
+        if (fy > 2100) break;
+      }
+    }
+    sortedM = Object.entries(quarterly).sort((a,b)=>a[0].localeCompare(b[0]));
   } else if (chartView === 'fy') {
     // 호주 회계연도: 7월 1일 ~ 6월 30일. 키 "FY2025-26" (Jul 2025 ~ Jun 2026)
     const yearly = {};
@@ -10151,7 +10164,16 @@ function renderStats() {
       const key = `FY${fy-1}-${String(fy).slice(-2)}`;
       yearly[key] = (yearly[key]||0) + v;
     });
-    sortedM = Object.entries(yearly).sort((a,b)=>a[0].localeCompare(b[0])).slice(-8);
+    // 전체 회계연도 표시 (좌우 슬라이드) — 입금 없는 해/이번 회계연도도 0으로 채움
+    const _yk = Object.keys(yearly).sort();
+    if (_yk.length) {
+      const _cfy = auQuarter(parseInt(today.slice(0,4)), parseInt(today.slice(5,7))).fy;
+      for (let fy = parseInt(_yk[0].slice(2,6)) + 1; fy <= _cfy; fy++) {
+        const k = `FY${fy-1}-${String(fy).slice(-2)}`;
+        if (!(k in yearly)) yearly[k] = 0;
+      }
+    }
+    sortedM = Object.entries(yearly).sort((a,b)=>a[0].localeCompare(b[0]));
   } else {
     sortedM = Object.entries(monthly).sort((a,b)=>a[0].localeCompare(b[0])).slice(-12);
   }
@@ -10188,15 +10210,16 @@ function renderStats() {
   <!-- 입금 매출 차트 (월별 / 분기별 토글) -->
   <div class="sec">
     <div class="sec-h">
-      <div class="t">입금 매출<span class="m">${chartView==='quarter'?'최근 8분기':chartView==='fy'?'회계연도 (7월~6월)':'최근 12개월'}</span></div>
+      <div class="t">입금 매출<span class="m">${chartView==='quarter'?'전체 분기 · 좌우로 넘기기':chartView==='fy'?'회계연도 (7월~6월) · 좌우로 넘기기':'최근 12개월'}</span></div>
       <div class="seg">
         <button class="${chartView==='month'?'on':''}" onclick="statChartView='month';renderStats()">월별</button>
         <button class="${chartView==='quarter'?'on':''}" onclick="statChartView='quarter';renderStats()">분기별</button>
         <button class="${chartView==='fy'?'on':''}" onclick="statChartView='fy';renderStats()">회계연도</button>
       </div>
     </div>
-    <div class="sec-b" style="padding-bottom:30px">
-    <div style="display:grid;grid-template-columns:repeat(${sortedM.length}, minmax(0,1fr));gap:5px;height:150px;border-bottom:1px solid var(--border);position:relative">
+    <div class="sec-b" style="padding-bottom:8px">
+    <div id="stat-chart-scroll" style="overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y;overscroll-behavior-x:contain;padding-bottom:22px">
+    <div style="display:grid;grid-template-columns:repeat(${sortedM.length}, minmax(0,1fr));gap:5px;height:150px;border-bottom:1px solid var(--border);position:relative;${chartView!=='month' && sortedM.length>8 ? `width:calc((100% + 5px) * ${sortedM.length} / 8 - 5px)` : ''}">
       ${sortedM.map(([m,v]) => {
         const pct = (v/maxM)*100;
         const _tq = auQuarter(parseInt(today.slice(0,4)), parseInt(today.slice(5,7)));
@@ -10213,6 +10236,7 @@ function renderStats() {
           <div style="position:absolute;bottom:-18px;left:0;right:0;text-align:center;font-size:10px;color:var(--text-4);white-space:nowrap">${label}</div>
         </div>`;
       }).join('')}
+    </div>
     </div>
     </div>
   </div>
@@ -10246,10 +10270,16 @@ function renderStats() {
       </div>`).join('')}
     ${Object.values(bs).every(s=>s.outstanding<=0)?'<div class="sec-b" style="text-align:center;color:var(--km-green);font-weight:600">모든 미수금 정산됨</div>':''}
   </div>`;
+  // 데이터 갱신으로 다시 그려질 때 보던 위치 유지 (같은 보기에서 끝이 아닌 곳을 보던 중이면)
+  const _old = document.getElementById('stat-chart-scroll');
+  const _keep = (_old && _old.dataset.view === chartView && _old.scrollLeft + _old.clientWidth < _old.scrollWidth - 4) ? _old.scrollLeft : null;
   document.getElementById('tab-stats').innerHTML = h;
+  // 분기별/회계연도: 기간이 많으면 가로 슬라이드 — 처음엔 최신(오른쪽 끝)이 보이게
+  const _sc = document.getElementById('stat-chart-scroll');
+  if (_sc) { _sc.dataset.view = chartView; _sc.scrollLeft = _keep != null ? _keep : _sc.scrollWidth; }
 }
 
-// 통계 차트 보기 모드: 'month' (12개월) | 'quarter' (8분기) | 'fy' (회계연도, 최근 8년)
+// 통계 차트 보기 모드: 'month' (12개월) | 'quarter' (전체 분기, 8칸 크기로 좌우 슬라이드) | 'fy' (전체 회계연도, 동일)
 let statChartView = 'month';
 
 // ── 💳 정기 지출 (Monthly Payments) ─────────────────────────────────────────
