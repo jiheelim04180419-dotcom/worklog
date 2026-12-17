@@ -10164,7 +10164,15 @@ function renderStats() {
       const key = `FY${fy-1}-${String(fy).slice(-2)}`;
       yearly[key] = (yearly[key]||0) + v;
     });
-    // 전체 회계연도 표시 (좌우 슬라이드)
+    // 전체 회계연도 표시 (좌우 슬라이드) — 입금 없는 해/이번 회계연도도 0으로 채움
+    const _yk = Object.keys(yearly).sort();
+    if (_yk.length) {
+      const _cfy = auQuarter(parseInt(today.slice(0,4)), parseInt(today.slice(5,7))).fy;
+      for (let fy = parseInt(_yk[0].slice(2,6)) + 1; fy <= _cfy; fy++) {
+        const k = `FY${fy-1}-${String(fy).slice(-2)}`;
+        if (!(k in yearly)) yearly[k] = 0;
+      }
+    }
     sortedM = Object.entries(yearly).sort((a,b)=>a[0].localeCompare(b[0]));
   } else {
     sortedM = Object.entries(monthly).sort((a,b)=>a[0].localeCompare(b[0])).slice(-12);
