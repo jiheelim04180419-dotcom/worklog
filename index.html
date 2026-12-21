@@ -29,12 +29,15 @@ function _fetchLatestBuild(){
 }
 // 새 버전으로 이동하면 true, 이번 세션에 이미 시도해서 안 하면 false.
 // iOS 홈화면 웹클립은 location.reload() 로 옛 캐시가 안 깨짐 → 다른 URL(?v=빌드)로 이동시켜 캐시미스 유도.
+var _moving = false;   // 새 버전 화면으로 이동 중
 function _applyUpdate(latest){
+  if (_moving) return true;
   try {
     var key = '_appReloaded_' + latest;
     if (sessionStorage.getItem(key)) return false;   // 같은 버전엔 1회만(루프 방지)
     sessionStorage.setItem(key, '1');
   } catch(e){}
+  _moving = true;
   location.replace(location.pathname + '?v=' + encodeURIComponent(latest));
   return true;
 }
@@ -5254,12 +5257,27 @@ function wlHash(s) {
   return (h >>> 0).toString(36) + "_" + s.length;
 }
 function wlWait(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
+var wlStarted = false;
 function wlStart(code) {
+  if (wlStarted || _moving) return;   // 두 번 실행 방지
+  wlStarted = true;
   try {
     eval(code);
     document.getElementById("loading").style.display = "none";
     document.getElementById("root").style.display = "block";
-  } catch (e) { wlFail("오류: " + e.message, e); }
+  } catch (e) { wlFail("오류: " + e.message, e, true); }
+}
+// 다음 실행용 저장 (옛 버전 컴파일 결과는 지움). 실패해도 무시.
+function wlSave(code, key) {
+  try {
+    caches.open(WL_CACHE).then(function (c) {
+      return c.keys().then(function (ks) {
+        return Promise.all(ks.filter(function (r) { return r.url !== key; }).map(function (r) { return c.delete(r); }));
+      }).then(function () {
+        return c.put(key, new Response(code, { headers: { "Content-Type": "text/javascript", "X-WL-Build": APP_BUILD } }));
+      });
+    }).catch(function () {});
+  } catch (e) {}
 }
 function wlCompileAndRun(src, key) {
   var s = document.createElement("script");
@@ -5267,18 +5285,9 @@ function wlCompileAndRun(src, key) {
   s.onload = function () {
     var code;
     try { code = Babel.transform(src, { presets: ["react"] }).code; }
-    catch (e) { wlFail("오류: " + e.message, e); return; }
+    catch (e) { wlFail("오류: " + e.message, e, true); return; }
     wlStart(code);
-    // 다음 실행용 저장 (옛 버전 컴파일 결과는 지움). 실패해도 무시.
-    try {
-      caches.open(WL_CACHE).then(function (c) {
-        return c.keys().then(function (ks) {
-          return Promise.all(ks.filter(function (r) { return r.url !== key; }).map(function (r) { return c.delete(r); }));
-        }).then(function () {
-          return c.put(key, new Response(code, { headers: { "Content-Type": "text/javascript", "X-WL-Build": APP_BUILD } }));
-        });
-      }).catch(function () {});
-    } catch (e) {}
+    wlSave(code, key);
   };
   s.onerror = function () { wlFail("로딩 실패 — 인터넷 연결을 확인하고 다시 열어주세요", null, true); };
   document.head.appendChild(s);
@@ -5299,13 +5308,18 @@ function wlFetchFile(name, tries) {
     });
 }
 // 모든 파일 받기. GitHub Pages 는 한 번에 배포한 파일의 Last-Modified 가 모두 같음 →
-//   다르면 배포 직후라 새 파일과 옛 파일이 섞인 것이므로 잠깐 뒤 다시 받음(최대 3번). 내 컴퓨터에서 시험할 때는 안 봄.
+//   다르면 새 파일과 옛 파일이 섞인 것이므로 잠깐 뒤 다시 받고(최대 3번), 그래도 섞여 있으면 실행하지 않음.
+//   비교 기준: 서버의 최신 index.html, 버전 확인을 못 했으면 지금 열린 index.html 의 배포 시각.
+//   내 컴퓨터에서 시험할 때는 안 봄. "다시 시도"를 누른 뒤(?v=숫자13자리)에도 다르면 배포 방식이 바뀐 것으로 보고 그냥 실행.
 function wlFetchAll(check, left) {
   return Promise.all(WL_FILES.map(function (n) { return wlFetchFile(n, 2); }).concat(check)).then(function (fs) {
     fs.pop();   // check 는 _latestDeploy 가 채워질 때까지 기다리려고 넣은 것
-    var same = !/github\.io$/.test(location.hostname) || fs.every(function (f) { return f.deploy === fs[0].deploy && (!_latestDeploy || !f.deploy || f.deploy === _latestDeploy); });
-    if (same || !left) { if (!same) console.warn("app/ 파일의 배포 시각이 서로 다름"); return fs; }
-    return wlWait(1500).then(function () { return wlFetchAll(check, left - 1); });
+    if (!/github\.io$/.test(location.hostname)) return fs;
+    var base = Date.parse(_latestDeploy || document.lastModified);
+    if (fs.every(function (f) { return !f.deploy || Date.parse(f.deploy) === base; })) return fs;
+    if (left) return wlWait(1500).then(function () { return wlFetchAll(check, left - 1); });
+    if (/[?&]v=\d{13}$/.test(location.search)) { console.warn("app/ 파일의 배포 시각이 서로 다름"); return fs; }
+    throw new Error("app/ 파일이 다른 배포와 섞여 있음");
   });
 }
 // 폰에 저장된 같은 버전(APP_BUILD)의 컴파일 결과. 없으면 null.
@@ -5317,25 +5331,31 @@ function wlSavedCode() {
   }).catch(function () { return null; });
 }
 function wlRunSaved(msg, e) {
-  return wlSavedCode().then(function (code) { if (code) wlStart(code); else wlFail(msg, e, true); });
+  return wlSavedCode().then(function (code) { if (code) wlStart(code); else if (!wlStarted && !_moving) wlFail(msg, e, true); });
 }
 (function () {
   // 새 버전 확인이 끝난 뒤에 실행 — 옛 index.html 이 새 app/ 파일과 섞여 돌지 않게. 확인이 6초 넘게 걸리면 그냥 진행.
   var check = Promise.race([_startCheck, wlWait(6000).then(function () { return null; })]);
   var files = wlFetchAll(check, 3);
   files.catch(function () {});   // 실패 처리는 아래에서
+  // 인터넷이 약해 4초 안에 못 켜면, 폰에 저장된 같은 버전이 있을 때 그것으로 먼저 켬 (새 버전이 확인되면 뒤에 자동 전환)
+  wlWait(4000).then(function () { return wlStarted || _moving ? null : wlSavedCode(); }).then(function (code) { if (code) wlStart(code); });
   check.then(function (state) {
-    if (state === "moving") return;   // 새 버전 화면으로 이동 중
+    if (state === "moving" || _moving) return;   // 새 버전 화면으로 이동 중
     if (state === "old") return wlRunSaved("새 버전이 있어요. 아래 버튼을 눌러주세요");
     return files.then(function (fs) {
+      if (wlStarted) return;
       var src = fs.map(function (f) { return f.text; }).join("\n") + document.getElementById("src").textContent;
       var key = location.origin + "/__wl_compiled/" + wlHash(src);
       if (!window.caches) { wlCompileAndRun(src, key); return; }
       return caches.open(WL_CACHE)
         .then(function (c) { return c.match(key); })
-        .then(function (r) { return r ? r.text() : null; })
-        .then(function (code) { if (code) wlStart(code); else wlCompileAndRun(src, key); },
-              function () { wlCompileAndRun(src, key); });
+        .then(function (r) { return r ? r.text().then(function (t) { return { code: t, build: r.headers.get("X-WL-Build") }; }) : null; })
+        .then(function (hit) {
+          if (!hit) { wlCompileAndRun(src, key); return; }
+          wlStart(hit.code);
+          if (hit.build !== APP_BUILD) wlSave(hit.code, key);   // 앱 코드는 그대로고 버전만 오른 배포 → 저장본의 버전 표시 갱신
+        }, function () { wlCompileAndRun(src, key); });
     }, function (e) { return wlRunSaved("로딩 실패 — 인터넷 연결을 확인해 주세요", e); });
   });
 })();
