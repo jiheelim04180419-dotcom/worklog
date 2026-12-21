@@ -18,7 +18,7 @@
 // 무시하고 옛 index.html 스냅샷을 계속 띄움 → 새 버전 감지 시 1회 강제 reload.
 // ⚠️ 배포할 때 코드가 바뀌면 이 APP_BUILD 값을 반드시 올릴 것 (예: 날짜+일련번호).
 // ℹ️ reload 는 코드만 갱신 — Firebase 주소(wm_fb_url)·로그인 세션(wm_session)은 localStorage 라 유지됨(재로그인 불필요).
-const APP_BUILD = '2026-12-09-02';
+const APP_BUILD = '2026-12-21-01';
 // index.html 앞부분만 Range 로 가져와 최신 APP_BUILD 추출. ?_=타임스탬프 + no-store 로 캐시 우회.
 function _fetchLatestBuild(){
   return fetch(location.pathname + '?_=' + Date.now(), { cache: 'no-store', headers: { 'Range': 'bytes=0-3000' } })
@@ -973,7 +973,8 @@ function PayrollTab({ user, users, logs, leaves, isAdmin, isSuperAdmin, persist,
     const pEndStr = pEndDate.getFullYear()+"-"+String(pEndDate.getMonth()+1).padStart(2,"0")+"-"+String(pEndDate.getDate()).padStart(2,"0");
     const leaveHoursInPeriod = usageRecs.reduce((sum, r) => {
       // 날짜가 기간 내에 있으면 일수 전체 반영 (달력 겹침 계산 없이)
-      if (r.date >= pStartStr && r.date <= pEndStr) {
+      // 지급(grant)은 연차를 쓴 게 아니라 늘려준 것 → 근무시간에 넣지 않음
+      if ((r.type || "use") === "use" && r.date >= pStartStr && r.date <= pEndStr) {
         return sum + (r.days || 1) * 9;
       }
       return sum;
@@ -1365,7 +1366,7 @@ function PayrollTab({ user, users, logs, leaves, isAdmin, isSuperAdmin, persist,
               {!wage.isContractor && wage.leaveHoursInPeriod > 0 && (() => {
                 const pE2s = new Date(periodStart+"T00:00:00"); pE2s.setDate(pE2s.getDate()+13);
                 const pe2s = pE2s.getFullYear()+"-"+String(pE2s.getMonth()+1).padStart(2,"0")+"-"+String(pE2s.getDate()).padStart(2,"0");
-                const recs2 = ((leaves[selId]||{}).usageRecords||[]).filter(r=>r.date>=periodStart&&r.date<=pe2s);
+                const recs2 = ((leaves[selId]||{}).usageRecords||[]).filter(r=>(r.type||"use")==="use"&&r.date>=periodStart&&r.date<=pe2s);
                 if (!recs2.length) return null;
                 return (
                   <div style={{background:"#FFFBEB",border:"1px solid #FDE68A",borderRadius:10,padding:"10px 14px",marginTop:10}}>
