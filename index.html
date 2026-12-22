@@ -18,30 +18,43 @@
 // 무시하고 옛 index.html 스냅샷을 계속 띄움 → 새 버전 감지 시 1회 강제 reload.
 // ⚠️ 배포할 때 코드가 바뀌면 이 APP_BUILD 값을 반드시 올릴 것 (예: 날짜+일련번호).
 // ℹ️ reload 는 코드만 갱신 — Firebase 주소(wm_fb_url)·로그인 세션(wm_session)은 localStorage 라 유지됨(재로그인 불필요).
-const APP_BUILD = '2026-12-21-01';
+// ⚠️ app/ 폴더의 파일만 고쳤을 때도 이 값을 올릴 것 (앱 코드는 app/ 파일 + 아래 #src 로 나뉘어 있음).
+const APP_BUILD = '2026-12-22-01';
 // index.html 앞부분만 Range 로 가져와 최신 APP_BUILD 추출. ?_=타임스탬프 + no-store 로 캐시 우회.
+var _latestBuild = null;    // 서버의 최신 APP_BUILD
+var _latestDeploy = null;   // 서버에 지금 올라가 있는 배포 시각 (파일 섞임 확인용)
 function _fetchLatestBuild(){
   return fetch(location.pathname + '?_=' + Date.now(), { cache: 'no-store', headers: { 'Range': 'bytes=0-3000' } })
-    .then(function(r){ return (r.ok || r.status === 206) ? r.text() : ''; })
-    .then(function(html){ var m = html.match(/APP_BUILD\s*=\s*'([^']+)'/); return m ? m[1] : null; });
+    .then(function(r){ _latestDeploy = r.headers.get('Last-Modified'); return (r.ok || r.status === 206) ? r.text() : ''; })
+    .then(function(html){ var m = html.match(/APP_BUILD\s*=\s*'([^']+)'/); return _latestBuild = m ? m[1] : null; });
 }
+// 새 버전으로 이동하면 true, 이번 세션에 이미 시도해서 안 하면 false.
 // iOS 홈화면 웹클립은 location.reload() 로 옛 캐시가 안 깨짐 → 다른 URL(?v=빌드)로 이동시켜 캐시미스 유도.
+var _moving = false;   // 새 버전 화면으로 이동 중
 function _applyUpdate(latest){
+  if (_moving) return true;
   try {
     var key = '_appReloaded_' + latest;
-    if (sessionStorage.getItem(key)) return;   // 같은 버전엔 1회만(루프 방지)
+    if (sessionStorage.getItem(key)) return false;   // 같은 버전엔 1회만(루프 방지)
     sessionStorage.setItem(key, '1');
   } catch(e){}
+  _moving = true;
   location.replace(location.pathname + '?v=' + encodeURIComponent(latest));
+  // 8초 뒤에도 이 화면이면 이동 실패(인터넷 끊김) → 다음 확인 때 다시 이동할 수 있게 되돌림
+  setTimeout(function(){ _moving = false; try { sessionStorage.removeItem(key); } catch(e){} }, 8000);
+  return true;
 }
+// 결과: 'ok' 지금이 최신 · 'moving' 새 버전으로 이동 중 · 'old' 새 버전이 있는데 이동을 이미 시도함 · null 확인 못 함
 function _checkAppUpdate(){
   try {
-    _fetchLatestBuild().then(function(latest){
-      if (latest && latest !== APP_BUILD) _applyUpdate(latest);
-    }).catch(function(){});
-  } catch(e){}
+    return _fetchLatestBuild().then(function(latest){
+      if (!latest) return null;
+      if (latest === APP_BUILD) return 'ok';
+      return _applyUpdate(latest) ? 'moving' : 'old';
+    }).catch(function(){ return null; });
+  } catch(e){ return Promise.resolve(null); }
 }
-_checkAppUpdate();   // 앱 시작 즉시
+var _startCheck = _checkAppUpdate();   // 앱 시작 즉시 (아래 부트스트랩도 이 결과를 기다림)
 // 홈화면 standalone 앱은 로드가 한 번뿐 → 앱에 다시 돌아올 때마다 재확인.
 document.addEventListener('visibilitychange', function(){
   if (document.visibilityState === 'visible') _checkAppUpdate();
@@ -239,15 +252,6 @@ function _forceUpdate(){
 </div>
 <div id="root" style="display:none"></div>
 <script id="src" type="text/plain">
-if (!window.storage) {
-  window.storage = {
-    get: function(k) { return Promise.resolve(localStorage.getItem(k) ? {value: localStorage.getItem(k)} : null); },
-    set: function(k, v) { localStorage.setItem(k, v); return Promise.resolve({key:k,value:v}); },
-    delete: function(k) { localStorage.removeItem(k); return Promise.resolve({key:k,deleted:true}); },
-    list: function() { return Promise.resolve({keys: Object.keys(localStorage)}); },
-  };
-}
-const { useState, useEffect, useCallback, useRef } = React;
 
 const DEFAULT_FB_URL = "https://knmtilingptyltd-12520-default-rtdb.firebaseio.com";
 let _fbUrl = null;
@@ -522,61 +526,6 @@ function fbStream(path, onData, query) {
   open(false);
   return () => { closed = true; clearTimeout(retry); if (es) es.close(); };
 }
-function lsGet(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d;}catch{return d;}}
-function lsSave(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch{}}
-function lsDel(k){try{localStorage.removeItem(k);}catch{}}
-async function sessionGet(){return lsGet("wm_session",null);}
-async function sessionSave(v){lsSave("wm_session",v);}
-async function sessionRemove(){lsDel("wm_session");}
-async function legacyGet(key){try{const r=await window.storage.get(key);return r?JSON.parse(r.value):null;}catch{return null;}}
-
-const SEED_COMPANIES=[{id:"co1",name:"K&M Tiling Bathurst Pty Ltd",address:"10/51 Hampden Park Rd, Kelso NSW 2795",email:"accounts@knmtilingbathurst.com",abn:"",phone:""},{id:"co2",name:"회사 2",address:"",email:"",abn:"",phone:""}];
-const SEED_USERS=[{id:"admin",name:"관리자",role:"admin",pw:"admin123",dept:"경영지원",joinDate:"2022-01-01"},{id:"emp1",name:"김민준",role:"employee",pw:"1234",dept:"개발팀",joinDate:"2023-03-15"},{id:"emp2",name:"이서연",role:"employee",pw:"1234",dept:"마케팅팀",joinDate:"2022-07-01"},{id:"emp3",name:"박도현",role:"employee",pw:"1234",dept:"영업팀",joinDate:"2024-01-10"}];
-const SEED_LEAVES={emp1:{leaveStartDate:"2023-03-15",usedDays:4.5,rateHistory:[{from:"2023-03-15",dailyRate:200}],usageRecords:[{id:"ur1",date:"2023-12-22",days:2,note:"크리스마스 연휴"},{id:"ur2",date:"2024-01-26",days:1,note:"Australia Day"},{id:"ur3",date:"2024-04-05",days:1.5,note:"개인 사유"}]},emp2:{leaveStartDate:"2022-07-01",usedDays:7,rateHistory:[{from:"2022-07-01",dailyRate:180},{from:"2023-01-15",dailyRate:215}],usageRecords:[{id:"ur4",date:"2025-08-12",days:3,note:"연름 휴가"},{id:"ur5",date:"2025-10-06",days:2,note:"Labour Day 연휴"},{id:"ur6",date:"2026-01-27",days:2,note:"Australia Day"}]},emp3:{leaveStartDate:"2024-01-10",usedDays:1,rateHistory:[{from:"2024-01-10",dailyRate:195}],usageRecords:[{id:"ur7",date:"2024-04-19",days:1,note:"Good Friday"}]}};
-const today=(()=>{const d=new Date();const y=d.getFullYear();const m=String(d.getMonth()+1).padStart(2,"0");const dd=String(d.getDate()).padStart(2,"0");return y+"-"+m+"-"+dd;})();
-
-// 비자/근무 기간 일수 계산 (주말 포함). 시작·종료일 모두 포함.
-// 종료일이 금요일(getDay=5)이면 토·일까지 자동 포함 (풀타임=7일 룰).
-// to 가 비어있으면 오늘까지(진행중).
-function calcVisaDays(from, to) {
-  if (!from) return 0;
-  const fromD = new Date(from + "T00:00:00");
-  let toStr = to || today;
-  let toD = new Date(toStr + "T00:00:00");
-  // 금요일 종료면 일요일까지 연장
-  if (to && toD.getDay() === 5) { toD.setDate(toD.getDate() + 2); }
-  const diffMs = toD - fromD;
-  return Math.max(0, Math.floor(diffMs / (1000*60*60*24)) + 1);
-}
-
-// 생일이 오늘인지 확인 (birthDate = "YYYY-MM-DD")
-function isBirthdayToday(birthDate) {
-  if (!birthDate || birthDate.length < 10) return false;
-  return birthDate.slice(5) === today.slice(5);
-}
-// 다음 생일까지 남은 일수 (0=오늘). 생일 없거나 포맷 이상이면 null
-function daysUntilBirthday(birthDate) {
-  if (!birthDate || birthDate.length < 10) return null;
-  const mm = parseInt(birthDate.slice(5,7),10), dd = parseInt(birthDate.slice(8,10),10);
-  const now = new Date(today + "T00:00:00");
-  const t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  let next = new Date(now.getFullYear(), mm-1, dd);
-  if (next < t0) next = new Date(now.getFullYear()+1, mm-1, dd);
-  return Math.round((next - t0) / 86400000);
-}
-const APP_START_DATE = "2026-04-13";
-
-function calcHours(s,e){if(!s||!e)return 0;const[sh,sm]=s.split(":").map(Number);const[eh,em]=e.split(":").map(Number);return Math.max(0,(eh*60+em-sh*60-sm)/60);}
-function fmt(n){return n%1===0?n:n.toFixed(1);}
-function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2);}
-// 호주식 날짜 표시: "26/05/2026 (Tue)"
-function korDate(d){const dt=new Date(d+"T00:00:00");const dd=String(dt.getDate()).padStart(2,"0");const mm=String(dt.getMonth()+1).padStart(2,"0");const yy=dt.getFullYear();const wk=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][dt.getDay()];return `${dd}/${mm}/${yy} (${wk})`;}
-// 짧은 호주식 날짜: ISO "YYYY-MM-DD" 또는 그 이상 길이 문자열 → "dd/mm/yyyy" (이미 변환됐거나 빈 값이면 그대로)
-function auD(s){if(!s)return s||"";const str=String(s);if(/^\d{4}-\d{2}-\d{2}/.test(str)){const [y,m,d]=str.slice(0,10).split("-");return `${d}/${m}/${y}`;}return str;}
-function auDShort(s){if(!s)return s||"";const str=String(s);if(/^\d{4}-\d{2}-\d{2}/.test(str)){const [y,m,d]=str.slice(0,10).split("-");return `${d}/${m}/${y.slice(-2)}`;}return str;}
-const FULLTIME_START="07:00";
-const FULLTIME_END="16:30";
-const FULLTIME_HOURS=calcHours(FULLTIME_START,FULLTIME_END)-0.5;
 
 // ─── ATO 2025-26 Tax Calculation ─────────────────────────────────────────────
 // 세금 원천징수 계산 (기본 구간세율 - LITO/Medicare는 세금신고 때 처리)
@@ -601,52 +550,6 @@ function calcFortnightlyTax(gross, visaType){
   const annual = gross * 26;
   return (isWHV ? calcAnnualTaxWHV(annual) : calcAnnualTaxResident(annual)) / 26;
 }
-const EMP_COLORS=["#3B82F6","#10B981","#F59E0B","#EF4444","#4A4A4A","#EC4899","#06B6D4","#84CC16","#F97316","#6366F1"];
-
-// ─── Icons (SVG inline) ────────────────────────────────────────────────────
-const Icon = {
-  home: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>,
-  log: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>,
-  leave: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>,
-  team: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>,
-  plus: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" width="18" height="18"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>,
-  edit: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="16" height="16"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>,
-  trash: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="16" height="16"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>,
-  logout: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="18" height="18"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>,
-  clock: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="16" height="16"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>,
-  check: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" width="16" height="16"><polyline points="20 6 9 17 4 12"/></svg>,
-  x: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" width="16" height="16"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>,
-};
-
-
-
-const LOCATION_COORDS={"Bathurst":[-33.4254,149.6215],"Orange":[-33.2837,149.1001],"Black Springs":[-33.8500,149.8200],"Blayney":[-33.5327,149.2593],"Browns Creek":[-33.5800,149.8500],"Caloola":[-33.6200,149.4000],"Canowindra":[-33.5680,148.6609],"Capertee":[-33.1300,150.0100],"Cargo":[-33.4300,148.7400],"Cessnock":[-32.8342,151.3556],"Cowra":[-33.8303,148.6838],"Cumnock":[-32.9300,148.7600],"Dubbo":[-32.2569,148.6011],"Eugowra":[-33.4322,148.3800],"Forbes":[-33.3838,148.0022],"Gilgandra":[-31.7194,148.6630],"Gooloogong":[-33.5700,148.4600],"Hobbys Yards":[-33.7300,149.6300],"Hill End":[-33.0300,149.4200],"Jenolan":[-33.8200,150.0200],"Kandos / Rylstone":[-32.8700,149.9600],"Killongbutta":[-33.1800,149.5200],"Lidsdale":[-33.2800,150.0700],"Lithgow":[-33.4826,150.1578],"Marrangaroo":[-33.4500,150.1100],"Millthorpe":[-33.4497,149.1758],"Molong":[-33.0996,148.8699],"Moorbel":[-33.5000,149.0000],"Mudgee / Cudgegong":[-32.5935,149.5871],"Oberon":[-33.7056,149.8594],"Parkes":[-33.1311,148.1726],"Tarana":[-33.5200,149.7800],"Trunkey":[-33.7200,149.3700],"Wallerawang":[-33.4100,150.0700],"Wellington":[-32.5537,148.9437]};
-const ALL_LOCATIONS=Object.keys(LOCATION_COORDS).sort();
-// 스프레드시트 기준 Bathurst 편도 실제 도로거리 (왕복km/2)
-const BATHURST_ONE_WAY_KM = {
-  "Orange":62,"Black Springs":64,"Blayney":42,"Browns Creek":54,
-  "Caloola":37,"Canowindra":109,"Capertee":75,"Cargo":97,
-  "Cowra":111,"Cumnock":119,"Dubbo":204,"Eugowra":72,
-  "Forbes":129,"Gilgandra":268,"Gooloogong":138,"Hobbys Yards":50,
-  "Hill End":79,"Jenolan":71,"Kandos / Rylstone":95,"Killongbutta":46,
-  "Lidsdale":61,"Lithgow":62,"Marrangaroo":52,"Millthorpe":46,
-  "Molong":96,"Moorbel":106,"Mudgee / Cudgegong":129,"Oberon":43,
-  "Parkes":161,"Tarana":36,"Trunkey":60,"Wallerawang":51,"Wellington":155,
-};
-function geoKm(a,b){
-  // Bathurst 기준 정확한 도로거리 우선 사용
-  if(a==="Bathurst"&&BATHURST_ONE_WAY_KM[b])return BATHURST_ONE_WAY_KM[b];
-  if(b==="Bathurst"&&BATHURST_ONE_WAY_KM[a])return BATHURST_ONE_WAY_KM[a];
-  // 그 외는 Haversine 근사값 사용
-  const c1=LOCATION_COORDS[a],c2=LOCATION_COORDS[b];
-  if(!c1||!c2)return null;
-  const R=6371,toR=Math.PI/180;
-  const dLat=(c2[0]-c1[0])*toR;const dLon=(c2[1]-c1[1])*toR;
-  const h=Math.sin(dLat/2)**2+Math.cos(c1[0]*toR)*Math.cos(c2[0]*toR)*Math.sin(dLon/2)**2;
-  return Math.round(2*R*Math.asin(Math.sqrt(h))*1.28);
-}
-// selfDeduct = 자부담 거리. 왕복 50km, 편도(출장)는 그 절반인 25km.
-function calcTravelAllowance(km,selfDeduct){if(selfDeduct===undefined)selfDeduct=50;if(!km||km<=0)return 0;const deducted=Math.max(0,km-selfDeduct);const m=deducted/50;const dec=Math.round(m%1*1000)/1000;const units=Math.floor(m)+(dec<0.4?0:dec<0.8?0.5:1);const before=units*16;return Math.max(before,before>0?10:0);}
 
 const ANNUAL_LEAVE_DAYS=20;
 const HOURS_PER_DAY=7.6;
@@ -712,18 +615,6 @@ function leaveRemainingByRate(lv){
   const list=Object.entries(byRate).map(([r,b])=>({rate:+r,days:r2(b.d),prev:r2(b.prev),cur:r2(b.cur)})).sort((a,b)=>a.rate-b.rate);
   const total=Math.round(list.reduce((s,x)=>s+x.days,0)*100)/100;
   return {total,list};
-}
-
-const DAY_KO = ["일","월","화","수","목","금","토"];
-function dayStr(dateStr) {
-  const d = new Date(dateStr + "T00:00:00");
-  return dateStr.slice(5) + "(" + DAY_KO[d.getDay()] + ")";
-}
-function localDateStr(d) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth()+1).padStart(2,"0");
-  const dd = String(d.getDate()).padStart(2,"0");
-  return y + "-" + m + "-" + dd;
 }
 
 // ─── 🔐 정산완료 잠금 헬퍼 ─────────────────────────────────────
@@ -2384,31 +2275,6 @@ table.items tbody td.num{text-align:right;font-variant-numeric:tabular-nums}
       )}
       <iframe ref={iframeRef} srcDoc={html} style={{ flex:1,border:"none",width:"100%" }} title="invoice" />
     </div></ModalPortal>
-  );
-}
-
-function PayStat({ emoji, label, val, color, logs = [], renderDetail }) {
-  const [open, setOpen] = useState(false);
-  const hasDetail = logs.length > 0;
-  return (
-    <div style={{ ...styles.payStatCell, borderLeft: `3px solid ${color}`, cursor: hasDetail ? "pointer" : "default" }}
-      onClick={() => hasDetail && setOpen(p => !p)}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-        <span style={{ fontSize: 16 }}>{emoji}</span>
-        {hasDetail && <span style={{ fontSize: 10, color: color, opacity: 0.7 }}>{open ? "▲" : "▼"}</span>}
-      </div>
-      <span style={{ fontSize: 15, fontWeight: 700, color }}>{val}</span>
-      <span style={{ fontSize: 11, color: C.sub }}>{label}</span>
-      {open && hasDetail && (
-        <div style={{ marginTop: 8, borderTop: `1px solid ${color}22`, paddingTop: 6 }}>
-          {logs.map((l, i) => (
-            <p key={i} style={{ margin: "3px 0", fontSize: 11, color: C.text, lineHeight: 1.4 }}>
-              · {renderDetail(l)}
-            </p>
-          ))}
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -4186,10 +4052,6 @@ function KeeepBalanceManualEditor({selId, persist, leaves, periodStart, fA, isAd
   );
 }
 
-function EmptyState({ msg }) {
-  return <div style={styles.empty}><p style={{ margin:0,color:"#aaa" }}>📭 {msg}</p></div>;
-}
-
 // ─── Login ─────────────────────────────────────────────────────────────────
 function LoginScreen({ onLogin }) {
   const [id, setId] = useState("");
@@ -4755,264 +4617,6 @@ function HomeTab({ user, users, logs, leaves, isAdmin, isSuperAdmin, persist, on
     </div>
   );
 }
-// 홈 알림 한 줄 (생일·비자 공통 모양). tone: "r" 빨강 / "a" 주황
-function AlertRow({ tone, n, onClick, title, children }) {
-  const red = tone === "r";
-  return (
-    <div onClick={onClick} title={title}
-      style={{ display:"flex",alignItems:"center",gap:10,background:"#fff",border:"1px solid "+C.border,borderRadius:12,padding:"10px 12px",marginBottom:8,fontSize:13,color:C.text,cursor:onClick?"pointer":"default" }}>
-      <span style={{ minWidth:24,height:24,borderRadius:12,padding:"0 7px",boxSizing:"border-box",display:"inline-flex",alignItems:"center",justifyContent:"center",fontWeight:700,fontSize:12,flexShrink:0,whiteSpace:"nowrap",background:red?"#FBE9E9":"#FBF0DD",color:red?"#B4232C":"#9A5B0C" }}>{n}</span>
-      <span style={{ flex:1,minWidth:0 }}>{children}</span>
-      {onClick && <span style={{ color:C.sub,fontSize:16,lineHeight:1 }}>›</span>}
-    </div>
-  );
-}
-const ddmm = d => d ? `${d.slice(8,10)}/${d.slice(5,7)}` : "";
-function StatCard({label,value,sub,color,emoji}){return(<div style={{ ...styles.statCard,borderTop:`3px solid ${color}` }}><span style={styles.statEmoji}>{emoji}</span><p style={styles.statValue}>{value}</p><p style={styles.statLabel}>{label}</p><p style={styles.statSub}>{sub}</p></div>);}
-
-// ─── Styles ────────────────────────────────────────────────────────────────
-const C = {
-  primary: "#2E2E2E",
-  primaryLight: "#F6EEDD",
-  bg: "#F5F6F4",
-  card: "#FFFFFF",
-  border: "#E4E7E4",
-  text: "#2E2E2E",
-  sub: "#69737C",
-  success: "#059669",
-  successLight: "#ECFDF5",
-  danger: "#DC2626",
-  dangerLight: "#FEF2F2",
-  gold: "#D97706",
-  goldLight: "#FFFBEB",
-};
-
-const styles = {
-  app: { fontFamily: "'Pretendard', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif", background: C.bg, backgroundColor: "#F5F6F4", minHeight: "100vh", minHeight: "100dvh", display: "flex", flexDirection: "column", maxWidth: 480, margin: "0 auto", position: "relative", width: "100%" },
-  content: { flex: 1, overflowY: "auto", paddingBottom: 72, minHeight: 0, WebkitOverflowScrolling: "touch", overscrollBehaviorY: "contain" }, contentDesktop: { paddingBottom: 20 } /* 데스크탑은 페이지(body) 자체가 스크롤 — 안쪽 스크롤 박스를 만들면 휠이 막힘 */,
-  page: { padding: "16px 18px 0" },
-  pageHeader: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 18 },
-  pageTitle: { margin: 0, fontSize: 20, fontWeight: 800, color: C.text, letterSpacing: "-0.5px" },
-  loginWrap: { minHeight: "100vh", minHeight: "100dvh", display: "flex", alignItems: "center", justifyContent: "center", padding: "20px 16px", boxSizing: "border-box", background: "radial-gradient(120% 80% at 50% 0%, #FBF3E2 0%, #F5F6F4 60%)" },
-  loginBox: { background: "#fff", borderRadius: 24, padding: "34px 28px 30px", width: "100%", maxWidth: 380, boxShadow: "0 20px 60px rgba(28,36,48,0.12)", border: "1px solid #ECE8DF" },
-  loginLogo: { textAlign: "center", marginBottom: 26 },
-  logoImg: { width: 190, maxWidth: "70%", height: "auto", display: "block", margin: "0 auto" },
-  logoRule: { width: 36, height: 2, background: "#E5A12E", borderRadius: 2, margin: "18px auto 14px" },
-  logoIcon: { fontSize: 44, marginBottom: 8 },
-  logoTitle: { margin: 0, fontSize: 22, fontWeight: 800, color: "#2E2E2E", letterSpacing: "-0.3px" },
-  logoSub: { margin: "4px 0 0", fontSize: 13, color: "#8891a8" },
-  header: { background: "#2E2E2E", borderBottom: "1px solid #2E2E2E", padding: "12px 18px", display: "flex", alignItems: "center", justifyContent: "space-between", position: "sticky", top: 0, zIndex: 10, boxShadow: "0 1px 3px rgba(28,36,48,0.06)" },
-  headerLeft: { display: "flex", alignItems: "center", gap: 10 },
-  headerMono: { width: 30, height: 30, borderRadius: 8, background: "#fff", color: "#2E2E2E", fontWeight: 700, fontSize: 11, display: "flex", alignItems: "center", justifyContent: "center", letterSpacing: "-0.3px", flexShrink: 0 },
-  headerSub: { fontSize: 11, color: "rgba(255,255,255,0.55)", marginTop: -1 },
-  headerLogo: { fontSize: 22 },
-  headerTitle: { fontSize: 17, fontWeight: 700, color: "#fff", margin: 0, letterSpacing: "-0.3px", lineHeight: 1.2 },
-  headerRight: { display: "flex", alignItems: "center", gap: 8 },
-  headerUser: { fontSize: 13, color: "#fff", fontWeight: 500, display: "flex", alignItems: "center", gap: 6 },
-  roleBadge: { background: "rgba(95,184,176,0.2)", color: "#5FB8B0", fontSize: 10, fontWeight: 700, padding: "3px 8px", borderRadius: 8 },
-  logoutBtn: { background: "none", border: "none", cursor: "pointer", color: "rgba(255,255,255,0.7)", padding: 4, display: "flex" },
-  nav: { position: "fixed", bottom: 0, left: "50%", transform: "translateX(-50%)", width: "100%", maxWidth: 480, background: "rgba(255,255,255,0.95)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)", borderTop: "1px solid " + C.border, display: "flex", padding: "6px 0 env(safe-area-inset-bottom, 8px)", zIndex: 20 },
-  navItem: { flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 3, background: "none", border: "none", cursor: "pointer", color: "#8891a8", padding: "4px 0", fontSize: 10 },
-  navItemActive: { color: "#2E2E2E" },
-  navLabel: { fontSize: 11, fontWeight: 500 },
-  field: { marginBottom: 14 },
-  label: { display: "block", fontSize: 12, fontWeight: 600, color: "#8891a8", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.04em" },
-  input: { width: "100%", boxSizing: "border-box", border: "1.5px solid #E4E7E4", borderRadius: 10, padding: "10px 14px", fontSize: 14, color: "#111827", background: "#fff", outline: "none", fontFamily: "inherit", transition: "border-color 0.15s" },
-  row2: { display: "flex", gap: 12 },
-  hoursDisplay: { textAlign: "center", background: "#F6EEDD", borderRadius: 10, padding: "8px 12px", fontSize: 14, color: "#2E2E2E", marginBottom: 14, fontWeight: 600 },
-  errText: { color: "#f76f6f", fontSize: 13, margin: "-6px 0 10px", textAlign: "center" },
-  btnPrimary: { width: "100%", background: "#2E2E2E", color: "#fff", border: "none", borderRadius: 12, padding: "13px 0", fontSize: 15, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", boxShadow: "0 2px 8px rgba(28,36,48,0.25)" },
-  btnSecondary: { flex: 1, background: "#F3F4F6", color: "#374151", border: "1px solid #E5E7EB", borderRadius: 12, padding: "12px 0", fontSize: 14, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" },
-  btnAdd: { display: "flex", alignItems: "center", gap: 5, background: "#2E2E2E", color: "#fff", border: "none", borderRadius: 10, padding: "8px 16px", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", boxShadow: "0 1px 4px rgba(28,36,48,0.2)" },
-  iconBtn: { background: "none", border: "none", cursor: "pointer", color: "#8891a8", padding: 4, display: "flex", alignItems: "center" },
-  modal: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 100, display: "flex", alignItems: "flex-end", justifyContent: "center", backdropFilter: "blur(2px)" },
-  modalBox: { background: "#fff", borderRadius: "20px 20px 0 0", padding: "24px 20px", paddingBottom: "calc(24px + env(safe-area-inset-bottom, 16px))", width: "100%", maxWidth: 480, maxHeight: "92dvh", overflowY: "auto", boxShadow: "0 -4px 30px rgba(28,36,48,0.12)" },
-  modalHeader: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 },
-  modalTitle: { margin: 0, fontSize: 18, fontWeight: 700, color: "#1a1d2e" },
-  modalFooter: { display: "flex", gap: 10, marginTop: 8 },
-  statsGrid: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 20 },
-  statCard: { background: "#fff", borderRadius: 14, padding: "14px", boxShadow: "none", border: "1px solid #E4E7E4" },
-  statEmoji: { fontSize: 22 },
-  statValue: { margin: "8px 0 2px", fontSize: 22, fontWeight: 900, color: "#111827", letterSpacing: "-0.5px" },
-  statLabel: { margin: 0, fontSize: 12, color: "#8891a8", fontWeight: 600 },
-  statSub: { margin: "2px 0 0", fontSize: 11, color: "#bbb" },
-  section: { marginBottom: 20 },
-  sectionTitle: { fontSize: 14, fontWeight: 700, color: "#111827", margin: "0 0 12px" },
-  greeting: { padding: "20px 18px 8px" },
-  greetingText: { margin: 0, fontSize: 22, fontWeight: 800, color: "#111827", letterSpacing: "-0.5px" },
-  dateText: { margin: "4px 0 0", fontSize: 13, color: "#8891a8" },
-  logCard: { background: "#fff", borderRadius: 12, padding: "12px 16px", marginBottom: 8, display: "flex", alignItems: "center", justifyContent: "space-between", boxShadow: "none", border: "1px solid #E4E7E4" },
-  logCardLeft: { display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0 },
-  logAvatar: { width: 34, height: 34, borderRadius: "50%", background: "#F6EEDD", color: "#2E2E2E", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, fontWeight: 700, flexShrink: 0 },
-  logName: { margin: 0, fontSize: 13, fontWeight: 600, color: "#1a1d2e" },
-  logContent: { margin: "2px 0 0", fontSize: 12, color: "#8891a8", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 180 },
-  logHours: { fontSize: 11, color: "#8891a8", textAlign: "right", flexShrink: 0 },
-  logHoursBig: { fontSize: 14, fontWeight: 700, color: "#2E2E2E" },
-  filterRow: { display: "flex", gap: 8, marginBottom: 8 },
-  filterInput: { flex: 1, border: "1.5px solid #E4E7E4", borderRadius: 10, padding: "8px 12px", fontSize: 13, background: "#fff", color: "#111827", fontFamily: "inherit", outline: "none" },
-  logSummary: { fontSize: 12, color: "#8891a8", marginBottom: 10, fontWeight: 500 },
-  logItem: { background: "#fff", borderRadius: 12, padding: "12px 16px", marginBottom: 8, display: "flex", gap: 10, alignItems: "flex-start", boxShadow: "none", border: "1px solid #E4E7E4" },
-  logItemDate: { fontSize: 12, fontWeight: 700, color: "#2E2E2E", width: 48, flexShrink: 0, paddingTop: 2 },
-  logItemBody: { flex: 1, minWidth: 0 },
-  empName: { fontSize: 14, fontWeight: 700, color: "#2E2E2E", background: "none", borderRadius: 0, padding: 0, marginBottom: 2, display: "block" },
-  logItemContent: { margin: "0 0 6px", fontSize: 13, color: "#1a1d2e" },
-  logItemMeta: { display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#8891a8" },
-  statusBadge: { borderRadius: 6, padding: "1px 7px", fontSize: 11, fontWeight: 600, marginLeft: 4 },
-  logActions: { display: "flex", flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: 2, flexShrink: 0, maxWidth: 132 },
-  leaveRow: { background: "#fff", borderRadius: 12, padding: "10px 14px", marginBottom: 8, display: "flex", alignItems: "center", justifyContent: "space-between", boxShadow: "none", border: "1px solid #E4E7E4" },
-  leaveRowLeft: { display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0 },
-  miniBar: { width: 60, height: 6, background: "#eaecf3", borderRadius: 999, overflow: "hidden", flexShrink: 0, marginLeft: 10 },
-  miniBarFill: { height: "100%", borderRadius: 999, transition: "width 0.3s" },
-  leaveCard: { background: "#fff", borderRadius: 14, padding: "16px", marginBottom: 12, boxShadow: "none", border: "1px solid #E4E7E4" },
-  leaveCardTop: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 },
-  leaveCardLeft: { display: "flex", alignItems: "center", gap: 10 },
-  leaveBarWrap: { marginBottom: 12 },
-  leaveBar: { height: 10, background: "#eaecf3", borderRadius: 999, overflow: "hidden", marginBottom: 8 },
-  leaveBarFill: { height: "100%", borderRadius: 999, transition: "width 0.4s" },
-  leaveNums: { display: "flex", justifyContent: "space-between", fontSize: 12, color: "#8891a8" },
-  leaveChips: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 6 },
-  chip: { border: "1.5px solid", borderRadius: 10, padding: "8px 6px", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 },
-  empCard: { background: "#fff", borderRadius: 12, padding: "11px 14px", marginBottom: 8, display: "flex", alignItems: "center", justifyContent: "space-between", boxShadow: "none", border: "1px solid #E4E7E4" },
-  empCardLeft: { display: "flex", alignItems: "center", gap: 12, flex: 1, minWidth: 0 },
-  deptBadge: { fontSize: 10, fontWeight: 600, color: "#2E2E2E", background: "#2E2E2E15", borderRadius: 6, padding: "1px 6px", marginLeft: 4 },
-  empty: { textAlign: "center", padding: "32px 0", background: "#fff", borderRadius: 12, marginBottom: 8 },
-  typeRow: { display: "flex", gap: 8 },
-  typeBtn: { flex: 1, padding: "9px 4px", border: "1.5px solid #eaecf3", borderRadius: 10, background: "#F5F6F4", color: "#8891a8", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", transition: "all 0.15s" },
-  typeBtnActive: { border: "1.5px solid #2E2E2E", background: "#2E2E2E12", color: "#2E2E2E" },
-  timeInfoBox: { display: "flex", alignItems: "center", gap: 8, background: "#f0f5ff", border: "1px solid #c5d8ff", borderRadius: 10, padding: "10px 14px", marginBottom: 14, fontSize: 13, color: "#3b5fc0" },
-  timeInfoIcon: { fontSize: 16 },
-  timeInfoHours: { marginLeft: "auto", fontWeight: 700, fontSize: 14 },
-  otSection: { background: "#fff8ed", border: "1px solid #ffd699", borderRadius: 10, padding: "12px 14px", marginBottom: 14 },
-  otBadge: { marginTop: 10, textAlign: "center", background: "#f7a44022", color: "#c87800", borderRadius: 8, padding: "6px 0", fontSize: 13, fontWeight: 700 },
-  otLabel: { fontSize: 12, color: "#8891a8", fontWeight: 400 },
-  travelToggleRow: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 0 10px", borderTop: "1px solid #eaecf3", marginTop: 4 },
-  travelToggleLabel: { fontSize: 14, fontWeight: 600, color: "#1a1d2e" },
-  toggleBtn: { padding: "5px 16px", borderRadius: 20, border: "1.5px solid #eaecf3", background: "#F5F6F4", color: "#8891a8", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" },
-  toggleBtnOn: { border: "1.5px solid #34c98b", background: "#34c98b18", color: "#34c98b" },
-  travelBox: { background: "#f5fdf8", border: "1px solid #b3f5d4", borderRadius: 12, padding: "14px", marginBottom: 14 },
-  bizTripRow: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 },
-  bizTripLabel: { margin: 0, fontSize: 14, fontWeight: 700, color: "#1a1d2e" },
-  bizTripSub: { margin: "2px 0 0", fontSize: 11, color: "#8891a8" },
-  dinnerCheck: { display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, color: "#2d7a5a", marginBottom: 12, cursor: "pointer" },
-  dinnerRow: { paddingTop: 6, display: "flex", justifyContent: "space-between", alignItems: "center" },
-  divider: { height: 1, background: "#b3f5d4", margin: "4px 0 14px" },
-  stopRow: { display: "flex", gap: 10, marginBottom: 0, alignItems: "flex-start" },
-  stopDotCol: { display: "flex", flexDirection: "column", alignItems: "center", width: 16, paddingTop: 22, flexShrink: 0 },
-  stopDot: { width: 12, height: 12, borderRadius: "50%", flexShrink: 0, border: "2px solid #fff", boxShadow: "0 0 0 1.5px #ccc" },
-  stopLine: { width: 2, flex: 1, minHeight: 24, background: "#c8e6c9", margin: "3px 0" },
-  legKmRow: { display: "flex", alignItems: "center", gap: 6, marginLeft: 26, marginBottom: 6, marginTop: 4 },
-  legKmLine: { height: 1, flex: 1, background: "#c8e6c9" },
-  legKmBox: { display: "flex", alignItems: "center", gap: 5, background: "#edfaf3", border: "1px solid #b3f5d4", borderRadius: 8, padding: "4px 8px" },
-  legKmAuto: { fontSize: 11, color: "#2d7a5a", whiteSpace: "nowrap" },
-  legKmInput: { width: 60, border: "none", background: "transparent", fontSize: 12, fontWeight: 700, color: "#1a6644", fontFamily: "inherit", outline: "none", textAlign: "center" },
-  legKmReset: { fontSize: 10, color: "#2d7a5a", background: "none", border: "none", cursor: "pointer", fontFamily: "inherit", padding: 0 },
-  osrmBtn: { fontSize: 13, background: "none", border: "none", cursor: "pointer", padding: "0 2px", lineHeight: 1 },
-  geocodeBtn: { background: "#2E2E2E", color: "#fff", border: "none", borderRadius: 8, padding: "8px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", width: "100%", textAlign: "center", textDecoration: "none", display: "block" },
-  returnLegBox: { background: "#f0f9ff", border: "1px solid #c5e8ff", borderRadius: 10, padding: "10px 12px", marginBottom: 8 },
-  returnLegHeader: { marginBottom: 6 },
-  returnLegLabel: { fontSize: 12, fontWeight: 600, color: "#3b5fc0" },
-  addViaBtn: { background: "none", border: "1.5px dashed #b3f5d4", borderRadius: 8, padding: "7px 0", width: "100%", color: "#2d7a5a", fontSize: 12, fontWeight: 600, cursor: "pointer", marginBottom: 12, fontFamily: "inherit", marginTop: 4 },
-  allowanceResult: { background: "#fff", border: "1px solid #b3f5d4", borderRadius: 10, padding: "12px 14px", marginTop: 8 },
-  allowanceRow: { display: "flex", justifyContent: "space-between", alignItems: "center", paddingBottom: 6 },
-  allowanceLabel: { fontSize: 12, color: "#2d7a5a" },
-  allowanceValue: { fontSize: 13, color: "#1a3a2a", fontWeight: 500 },
-  allowanceBig: { fontSize: 20, fontWeight: 800, color: "#1a6644" },
-  travelTag: { marginTop: 6, fontSize: 11, color: "#2d7a5a", background: "#e8faf2", borderRadius: 6, padding: "3px 8px", display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap" },
-  travelTagAmt: { fontWeight: 700, color: "#1a6644" },
-  modeToggle: { fontSize: 10, color: "#2d7a5a", background: "none", border: "1px solid #b3f5d4", borderRadius: 6, padding: "2px 7px", cursor: "pointer", fontFamily: "inherit", fontWeight: 600, whiteSpace: "nowrap" },
-  legKmHint: { margin: 0, fontSize: 10, fontWeight: 600, color: "#a05c00" },
-  confirmWarning: { background: "#fff8e1", border: "1px solid #ffc347", borderRadius: 8, padding: "8px 10px", fontSize: 12, color: "#a05c00", fontWeight: 600, marginBottom: 10 },
-  confirmBadgeRow: { display: "flex", alignItems: "center", gap: 6, marginTop: 4 },
-  confirmBadge: { fontSize: 10, background: "#fff3cd", color: "#a05c00", border: "1px solid #ffc347", borderRadius: 6, padding: "2px 7px", fontWeight: 600 },
-  confirmBtn: { fontSize: 11, background: "#34c98b", color: "#fff", border: "none", borderRadius: 6, padding: "3px 9px", cursor: "pointer", fontFamily: "inherit", fontWeight: 700 },
-  confirmedBadge: { fontSize: 10, background: "#e8faf2", color: "#1a6644", borderRadius: 6, padding: "2px 7px", fontWeight: 600, display: "inline-block", marginTop: 3 },
-  accrualInfo: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 },
-  accrualLabel: { fontSize: 11, color: "#8891a8", fontWeight: 600, textTransform: "uppercase" },
-  accrualRate: { fontSize: 12, color: "#2E2E2E", fontWeight: 600 },
-  todayAccrualBox: { background: "linear-gradient(135deg, #eef4ff, #f0f9ff)", border: "1.5px solid #c5d8ff", borderRadius: 12, padding: "12px 14px", marginBottom: 12 },
-  todayAccrualMain: { display: "flex", alignItems: "baseline", gap: 8, marginBottom: 5 },
-  todayAccrualLabel: { fontSize: 11, fontWeight: 700, color: "#3b5fc0", textTransform: "uppercase", letterSpacing: "0.04em", marginRight: 2 },
-  todayAccrualValue: { fontSize: 22, fontWeight: 800, color: "#2E2E2E" },
-  todayAccrualHours: { fontSize: 15, fontWeight: 700, color: "#2E2E2E", opacity: 0.75 },
-  todayAccrualSub: { display: "flex", justifyContent: "space-between", fontSize: 11, color: "#8891a8" },
-  rateAccrualBox: { background: "#f8f4ff", border: "1.5px solid #d0bfff", borderRadius: 12, padding: "12px 14px", marginBottom: 12 },
-  rateAccrualTitle: { margin: "0 0 10px", fontSize: 12, fontWeight: 700, color: "#5a3e9b" },
-  rateAccrualRow: { borderRadius: 10, padding: "10px 10px", marginBottom: 8, background: "#fff", border: "1px solid #ece5ff", display: "flex", alignItems: "center", justifyContent: "space-between" },
-  rateAccrualActive: { border: "1.5px solid #4A4A4A", background: "#EEF6F4" },
-  rateAccrualLeft: { flex: 1 },
-  rateAccrualDates: { margin: 0, fontSize: 11, color: "#1a1d2e", fontWeight: 500 },
-  rateAccrualCalDays: { margin: "2px 0 6px", fontSize: 11, color: "#8891a8" },
-  rateAccrualNums: { display: "flex", alignItems: "baseline", gap: 5 },
-  rateAccrualDays: { fontSize: 18, fontWeight: 800, color: "#2E2E2E" },
-  rateAccrualHoursText: { fontSize: 13, fontWeight: 700, color: "#2E2E2E", opacity: 0.8 },
-  rateAccrualOf: { fontSize: 11, color: "#8891a8" },
-  rateAccrualRateCol: { display: "flex", flexDirection: "column", alignItems: "flex-end", flexShrink: 0, marginLeft: 10 },
-  rateAccrualRate: { fontSize: 16, fontWeight: 800, color: "#5a3e9b" },
-  rateAccrualRateSub: { fontSize: 10, color: "#8891a8" },
-  rateAccrualTotal: { borderTop: "1px solid #d0bfff", paddingTop: 8, marginTop: 4, textAlign: "right", fontSize: 12, color: "#5a3e9b" },
-  carryoverBox: { display: "flex", alignItems: "center", justifyContent: "space-between", background: "#fff8ed", border: "1.5px solid #ffd699", borderRadius: 10, padding: "10px 14px", marginTop: 10 },
-  carryoverBoxZero: { background: "#f0fdf4", border: "1.5px solid #b3f5d4" },
-  carryoverLeft: { display: "flex", alignItems: "center", gap: 8 },
-  carryoverIcon: { fontSize: 18 },
-  carryoverLabel: { margin: 0, fontSize: 12, fontWeight: 700, color: "#a05c00" },
-  carryoverSub: { margin: "2px 0 0", fontSize: 11, color: "#8891a8" },
-  carryoverRight: { display: "flex", flexDirection: "column", alignItems: "flex-end" },
-  carryoverDays: { fontSize: 18, fontWeight: 800, color: "#c87800" },
-  carryoverHours: { fontSize: 11, fontWeight: 600, color: "#a05c00" },
-  carryoverNone: { fontSize: 12, fontWeight: 600, color: "#34c98b" },
-  usageSection: { marginTop: 10, borderTop: "1px solid #eaecf3", paddingTop: 10 },
-  usageSectionHeader: { display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", padding: "2px 0 6px" },
-  usageSectionTitle: { fontSize: 12, fontWeight: 700, color: "#1a1d2e" },
-  usageBadge: { fontSize: 11, background: "#2E2E2E18", color: "#2E2E2E", borderRadius: 6, padding: "1px 7px", fontWeight: 600 },
-  usageAddBtn: { fontSize: 11, background: "#2E2E2E", color: "#fff", border: "none", borderRadius: 6, padding: "3px 9px", cursor: "pointer", fontFamily: "inherit", fontWeight: 700 },
-  usageList: { paddingTop: 4 },
-  usageRow: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid #eaecf3" },
-  usageLeft: { display: "flex", alignItems: "center", gap: 10 },
-  usageDateBadge: { background: "#2E2E2E18", color: "#2E2E2E", borderRadius: 8, padding: "4px 8px", fontSize: 12, fontWeight: 700, minWidth: 36, textAlign: "center" },
-  usageDays: { margin: 0, fontSize: 14, fontWeight: 700, color: "#1a1d2e" },
-  usageHours: { fontSize: 11, fontWeight: 400, color: "#8891a8" },
-  usageNote: { margin: "2px 0 0", fontSize: 11, color: "#8891a8" },
-  confirmInline: { display: "flex", alignItems: "center", gap: 5 },
-  confirmYes: { fontSize: 11, fontWeight: 700, background: "#f77", color: "#fff", border: "none", borderRadius: 6, padding: "3px 8px", cursor: "pointer", fontFamily: "inherit" },
-  confirmNo: { fontSize: 11, fontWeight: 600, background: "#eaecf3", color: "#1a1d2e", border: "none", borderRadius: 6, padding: "3px 8px", cursor: "pointer", fontFamily: "inherit" },
-  backupBox: { marginTop: 20, background: "#fffbf0", border: "1.5px solid #ffd699", borderRadius: 12, padding: "14px" },
-  backupHeader: { display: "flex", justifyContent: "space-between", alignItems: "center", cursor: "pointer" },
-  backupTitle: { fontSize: 13, fontWeight: 700, color: "#a05c00" },
-  backupDesc: { fontSize: 12, color: "#8891a8", marginBottom: 12, whiteSpace: "pre-line", lineHeight: 1.6 },
-  payPeriodBox: { background: "#f0f5ff", border: "1.5px solid #c5d8ff", borderRadius: 12, padding: "14px", marginBottom: 16 },
-  payPeriodRow: { display: "flex", alignItems: "flex-end", gap: 10 },
-  payPeriodArrow: { fontSize: 18, color: "#2E2E2E", paddingBottom: 10, flexShrink: 0 },
-  payCard: { background: "#fff", borderRadius: 14, padding: "14px 16px", marginBottom: 12, boxShadow: "none", border: "1px solid #E4E7E4" },
-  payCardHeader: { display: "flex", alignItems: "center", gap: 10, marginBottom: 12 },
-  payGrid: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 },
-  payStatCell: { background: "#F5F6F4", borderRadius: 10, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 2 },
-  todayBtn: { fontSize: 12, fontWeight: 600, background: "#2E2E2E18", color: "#2E2E2E", border: "1.5px solid #2E2E2E44", borderRadius: 8, padding: "5px 12px", cursor: "pointer", fontFamily: "inherit" },
-  invoiceBtn: { fontSize: 11, fontWeight: 700, background: "#fff", border: "1.5px solid #2E2E2E", color: "#2E2E2E", borderRadius: 8, padding: "5px 10px", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", flexShrink: 0 },
-  noLeaveBadge: { fontSize: 10, fontWeight: 700, background: "#f7727218", color: "#f77", borderRadius: 6, padding: "2px 8px", border: "1px solid #f7727244" },
-  leaveBadge: { fontSize: 11, fontWeight: 600, background: "#2E2E2E15", color: "#2E2E2E", borderRadius: 6, padding: "2px 8px" },
-  leaveSettingBox: { background: "#f8f4ff", border: "1.5px solid #d0bfff", borderRadius: 10, padding: "12px 14px", marginBottom: 14 },
-  leaveSettingTitle: { margin: "0 0 10px", fontSize: 12, fontWeight: 700, color: "#5a3e9b" },
-  periodBox: { background: "#f8f4ff", border: "1px solid #d6c5f5", borderRadius: 10, padding: "12px 14px", marginTop: 12 },
-  periodTitle: { margin: "0 0 10px", fontSize: 12, fontWeight: 700, color: "#5a3e9b" },
-  periodRow: { display: "flex", alignItems: "center", justifyContent: "space-between", paddingBottom: 8, marginBottom: 8, borderBottom: "1px solid #ece5ff" },
-  periodLeft: { display: "flex", alignItems: "center", gap: 10 },
-  periodIdx: { width: 20, height: 20, borderRadius: "50%", background: "#2E2E2E", color: "#fff", fontSize: 10, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 },
-  periodDates: { margin: 0, fontSize: 11, color: "#1a1d2e", fontWeight: 500 },
-  periodDays: { margin: "2px 0 0", fontSize: 12, fontWeight: 700, color: "#5a3e9b" },
-  periodRate: { fontSize: 13, fontWeight: 700, color: "#5a3e9b" },
-  periodTotal: { fontSize: 11, color: "#8891a8", textAlign: "right", marginTop: 4 },
-  rateRow: { display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 10 },
-  addViaBtn2: { fontSize: 11, background: "#2E2E2E", color: "#fff", border: "none", borderRadius: 8, padding: "4px 10px", cursor: "pointer", fontFamily: "inherit", fontWeight: 600 },
-};
-
-// ─── OSRM + Geocode helpers ────────────────────────────────────────────────
-async function fetchDrivingKm(coord1,coord2){try{const url=`https://router.project-osrm.org/route/v1/driving/${coord1[1]},${coord1[0]};${coord2[1]},${coord2[0]}?overview=false`;const res=await fetch(url);const data=await res.json();if(data.code==="Ok")return Math.round(data.routes[0].distance/1000);return null;}catch{return null;}}
-async function geocodePlace(query){try{const url=`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query+", NSW, Australia")}&format=json&limit=1`;const res=await fetch(url,{headers:{"Accept-Language":"en"}});const data=await res.json();if(data.length>0)return[parseFloat(data[0].lat),parseFloat(data[0].lon)];return null;}catch{return null;}}
-
-// ─── OsrmLegBox ───────────────────────────────────────────────────────────
-function OsrmLegBox({from,to,autoKm,overrideVal,onOverride,onReset}){const[loading,setLoading]=useState(false);const fetchOsrm=async()=>{const c1=LOCATION_COORDS[from],c2=LOCATION_COORDS[to];if(!c1||!c2)return;setLoading(true);const km=await fetchDrivingKm(c1,c2);setLoading(false);if(km)onOverride(km);};const display=overrideVal!==undefined?overrideVal:(autoKm||"");return(<div style={styles.legKmBox}>{overrideVal===undefined&&autoKm!==null&&<span style={styles.legKmAuto}>📐 {autoKm}km</span>}<input type="number" style={styles.legKmInput} value={display} placeholder={autoKm!==null?`${autoKm}`:"km"} onChange={e=>onOverride(e.target.value)} min={0}/>{LOCATION_COORDS[from]&&LOCATION_COORDS[to]&&<button style={styles.osrmBtn} onClick={fetchOsrm} disabled={loading} title="실제 도로 거리">{loading?"…":"🗺️"}</button>}{overrideVal!==undefined&&<button style={styles.legKmReset} onClick={onReset}>↺</button>}</div>);}
-
-function GeocodeLegBox({fromName,toName,overrideVal,onOverride,onReset}){const ref=useRef(null);const mapsUrl=fromName&&toName?`https://www.google.com/maps/dir/${encodeURIComponent(fromName+", NSW")}/${encodeURIComponent(toName+", NSW")}`:null;return(<div style={{ ...styles.legKmBox,borderColor:"#a0c4ff",background:"#EEF6F4",flexDirection:"column",alignItems:"stretch",gap:8,minWidth:190,padding:"10px 12px" }}>{mapsUrl&&<a href={mapsUrl} target="_blank" rel="noopener noreferrer" style={styles.geocodeBtn}>🗺️ Google Maps에서 거리 확인</a>}<div style={{ display:"flex",alignItems:"center",gap:6 }}><input ref={ref} type="text" inputMode="numeric" pattern="[0-9]*" style={{ ...styles.legKmInput,flex:1,textAlign:"left",fontSize:14,width:"auto",minWidth:60 }} defaultValue={overrideVal||""} placeholder="km 입력" onBlur={e=>{if(e.target.value)onOverride(e.target.value);}} onKeyDown={e=>{if(e.key==="Enter"&&ref.current&&ref.current.value)onOverride(ref.current.value);}}/><span style={{ fontSize:11,color:"#8891a8",whiteSpace:"nowrap" }}>km</span>{overrideVal!==undefined&&<button style={styles.legKmReset} onClick={()=>{if(ref.current)ref.current.value="";onReset();}}>↺</button>}</div>{overrideVal!==undefined&&<span style={{ fontSize:11,color:"#34c98b",fontWeight:600 }}>✅ {overrideVal}km 저장됨</span>}</div>);}
 
 const WORK_TYPES_BASE=[{key:"fulltime",label:"풀타임",emoji:"✅"},{key:"overtime",label:"오버타임",emoji:"⏰"},{key:"parttime",label:"파트타임",emoji:"🕐"},{key:"dayoff",label:"휴무",emoji:"🌴"}];
 function getWorkTypes(date,hasLeaveAccrual){const types=[...WORK_TYPES_BASE];if(hasLeaveAccrual){const day=new Date((date||today)+"T00:00:00").getDay();if(day>=1&&day<=5)types.push({key:"publicholiday",label:"퍼블릭홀리데이",emoji:"🎉"});}return types;}
@@ -5097,10 +4701,7 @@ function LogTab({user,users,logs,leaves,isAdmin,isSuperAdmin,isViewAdmin,persist
             const next=editLog?logs.map(l=>l.id===editLog.id?stamped:l):[stamped,...logs];
             persist(null,next,null);setShowForm(false);
           }} onClose={()=>setShowForm(false)}/>}</div>);}
-
 // ─── LogForm ───────────────────────────────────────────────────────────────
-// 모달은 body 로 Portal — iOS 에서 스크롤 영역 안 fixed 모달이 하단 탭에 가려지던 문제 (2026-10-25)
-function ModalPortal({children}){return ReactDOM.createPortal(children,document.body);}
 function LogForm({log,userId,users,leaves,logs,isAdmin,onSave,onClose}){const detectType=(l)=>{if(!l)return"fulltime";if(l.workType)return l.workType;if(l.status==="연장근무")return"overtime";return"fulltime";};const[workType,setWorkType]=useState(detectType(log));const[form,setForm]=useState(()=>{const wt=detectType(log);return{id:(log&&log.id)||uid(),userId:(log&&log.userId)||userId,date:(log&&log.date)||today,startTime:wt==="parttime"?((log&&log.startTime)||"09:00"):FULLTIME_START,endTime:wt==="parttime"?((log&&log.endTime)||"13:00"):FULLTIME_END,otStart:(log&&log.otStart)||FULLTIME_END,otEnd:(log&&log.otEnd)||"18:00",content:(log&&log.content)||"",lunchBreak: log ? !!log.lunchBreak : true,status:(log&&log.status)||"정상",hours:(log&&log.hours)||FULLTIME_HOURS,workType:wt,travel:(log&&log.travel)||null};});const logUserId=form.userId||userId;const safeUsers=Array.isArray(users)?users:[];const safeLeaves=leaves||{};const targetUser=safeUsers.find(u=>u.id===logUserId);const targetLeave=normLeave(safeLeaves[logUserId],targetUser?targetUser.joinDate:null);const hasLeaveAccrual=!targetLeave.noLeave;const WORK_TYPES=getWorkTypes(form.date,hasLeaveAccrual);const recalcHours=(f,wt)=>{if(wt==="fulltime"||wt==="publicholiday")return FULLTIME_HOURS;if(wt==="overtime")return FULLTIME_HOURS+calcHours(f.otStart,f.otEnd);if(wt==="parttime")return Math.max(0, calcHours(f.startTime,f.endTime) - (f.lunchBreak ? 0.5 : 0));if(wt==="dayoff")return 0;return f.hours;};const set=(k,v)=>{setForm(f=>{const next={...f,[k]:v};next.hours=recalcHours(next,workType);return next;});};const switchType=(wt)=>{setWorkType(wt);setForm(f=>{const next={...f,workType:wt};if(wt==="fulltime"||wt==="overtime"||wt==="publicholiday"){next.startTime=FULLTIME_START;next.endTime=FULLTIME_END;}if(wt==="dayoff"){next.startTime="";next.endTime="";}if(wt==="parttime"&&!log){next.lunchBreak=true;}next.hours=recalcHours(next,wt);return next;});};const[hasTavel,setHasTravel]=useState(!!(log&&log.travel&&((Array.isArray(log.travel.stops)&&log.travel.stops.filter(Boolean).length>0)||(log.travel.totalKm||0)>0||(log.travel.allowance||0)>0)));const normTravel=(t)=>{if(!t)return{isBizTrip:false,hasDinner:false,stops:["Bathurst",""],kmOverrides:{},adminConfirmed:false};if(t.stops&&Array.isArray(t.stops))return{isBizTrip:false,hasDinner:false,adminConfirmed:false,...t,kmOverrides:t.kmOverrides||{}};const oldFrom=t.from||"Bathurst";const oldVia=Array.isArray(t.via)?t.via:[];const oldTo=t.to||t.destination||"";return{isBizTrip:!!t.isBizTrip,hasDinner:!!t.hasDinner,adminConfirmed:false,stops:[oldFrom,...oldVia,oldTo],kmOverrides:{}};};const initTravel=normTravel((log&&log.travel));const[travel,setTravel]=useState(initTravel);const[stopModes,setStopModes]=useState(()=>{const m={};(initTravel.stops||[]).forEach((s,i)=>{if(s&&!ALL_LOCATIONS.includes(s))m[i]="custom";});return m;});const[customCoords,setCustomCoords]=useState({});const[roadKm,setRoadKm]=useState({});const _rkKey=(c1,c2)=>(c1&&c2)?`${c1[0]},${c1[1]}>${c2[0]},${c2[1]}`:'';const getCoord=(stopName,stopIndex)=>LOCATION_COORDS[stopName]||customCoords[stopIndex]||null;
 React.useEffect(()=>{const stops=Array.isArray(travel.stops)?travel.stops:[];const pairs=[];for(let i=0;i<stops.length-1;i++){const a=getCoord(stops[i],i),b=getCoord(stops[i+1],i+1);if(a&&b)pairs.push([a,b]);}const o=stops[0],dv=stops[stops.length-1];const oc=getCoord(o,0),dc=getCoord(dv,stops.length-1);const _n=s=>(s||"").toLowerCase().replace(/\s+/g,' ').trim();if(oc&&dc&&o&&dv&&_n(o)!==_n(dv))pairs.push([dc,oc]);let cancelled=false;(async()=>{for(const[a,b]of pairs){const k=_rkKey(a,b);if(roadKm[k]!==undefined)continue;const km=await fetchDrivingKm(a,b);if(cancelled)return;if(km!=null)setRoadKm(prev=>({...prev,[k]:km}));}})();return()=>{cancelled=true;};},[JSON.stringify(travel.stops),JSON.stringify(customCoords)]);const getTravelCalc=(t,sm)=>{const stops=Array.isArray((t&&t.stops))?(t.stops):["Bathurst",""];const kmOverrides=(t&&t.kmOverrides)||{};const isBizTrip=!!(t&&t.isBizTrip);const legs=stops.slice(0,-1).map((from,i)=>{const to=stops[i+1];const c1=getCoord(from,i);const c2=getCoord(to,i+1);const isManual=(!c1||!c2);const autoKm=(!isManual)?((roadKm[_rkKey(c1,c2)]!=null?roadKm[_rkKey(c1,c2)]:geoKm(from,to))||null):null;const km=kmOverrides[i]!==undefined?Number(kmOverrides[i]):(autoKm||0);return{from,to,autoKm,km,isManual,hasCoords:!!c1&&!!c2};});const outboundKm=legs.reduce((s,l)=>s+(l.km||0),0);const origin=stops[0];const dest=stops[stops.length-1];const _nrm=s=>(s||"").toLowerCase().replace(/\s+/g,' ').trim();const isClosedLoop=!!origin&&_nrm(origin)===_nrm(dest);const c1=getCoord(origin,0);const c2=getCoord(dest,stops.length-1);const returnIsManual=(!c1||!c2);const returnAutoKm=(!returnIsManual&&dest&&origin&&!isClosedLoop)?((roadKm[_rkKey(c2,c1)]!=null?roadKm[_rkKey(c2,c1)]:geoKm(dest,origin))||null):null;const returnOverride=kmOverrides["return"];const returnKm=isClosedLoop?0:(returnOverride!==undefined?Number(returnOverride):(returnAutoKm||(outboundKm>0?outboundKm:0)));const totalKm=isBizTrip?outboundKm:outboundKm+returnKm;const allowance=calcTravelAllowance(totalKm,(isBizTrip&&!isClosedLoop)?25:50);const needsConfirm=legs.some((l,i)=>l.isManual&&kmOverrides[i]!==undefined)||(returnIsManual&&returnOverride!==undefined&&!isClosedLoop);return{legs,outboundKm,returnKm,returnAutoKm,returnIsManual,isClosedLoop,totalKm,allowance,needsConfirm};};const setTravelField=(patch)=>setTravel(t=>({...t,...patch}));const setStop=(i,val,isCustom=false)=>{setTravel(t=>{const stops=[...t.stops];stops[i]=val;return{...t,stops};});setStopModes(m=>isCustom?{...m,[i]:"custom"}:(()=>{const n={...m};delete n[i];return n;})());};const addStop=()=>{setTravel(t=>{const stops=[...t.stops];stops.splice(stops.length-1,0,"");return{...t,stops};});};const removeStop=(i)=>{setTravel(t=>{const stops=t.stops.filter((_,j)=>j!==i);const kmOverrides={...t.kmOverrides};delete kmOverrides[i];return{...t,stops,kmOverrides};});setStopModes(m=>{const n={...m};delete n[i];return n;});};const setKmOverride=(i,val)=>setTravel(t=>({...t,kmOverrides:{...t.kmOverrides,[i]:val===""?undefined:val}}));const[submitErr,setSubmitErr]=useState("");const travelCalc=getTravelCalc(travel,stopModes);const submit=()=>{const lockInfo=isLogLocked(form.userId,form.date,leaves);if(lockInfo&&!isAdmin){setSubmitErr(`🔒 ${lockInfo.periodStart} 기간은 정산완료되어 수정할 수 없어요.`);return;}if(lockInfo&&isAdmin&&!confirm(`⚠️ 이 날짜(${form.date})는 정산완료된 기간이에요.\n그래도 수정할까요?`)){return;}if(hasTavel){const stops=travel.stops||[];if(!stops[0]||!stops[stops.length-1]){setSubmitErr("출발지와 도착지를 입력해주세요.");return;}}/* 같은 사람·같은 날짜 일지 중복 저장 막기 (2026-12-07, 수진 10/10·밥 11/7 중복이 급여에 두 번 계산됨). 퍼블릭홀리데이+파트타임처럼 일부러 두 줄 쓰는 경우는 확인 후 허용, 그 밖에는 직원은 막고 관리자는 확인 후 허용 */const dupLog=(Array.isArray(logs)?logs:[]).find(l=>l&&l.id!==form.id&&l.userId===form.userId&&l.date===form.date);if(dupLog){const dupName=dupLog.status||dupLog.workType||"";if(workType==="publicholiday"||dupLog.workType==="publicholiday"){if(!confirm(`${form.date}에 이미 일지가 있어요 (${dupName}). 퍼블릭홀리데이와 같이 두 줄로 저장할까요?`))return;}else if(!isAdmin){setSubmitErr(`이미 ${form.date} 근무일지가 있어요 (${dupName}). 새로 쓰지 말고 그 일지를 수정해주세요.`);return;}else if(!confirm(`⚠️ ${form.date}에 이미 근무일지가 있어요 (${dupName}).\n두 개 다 급여에 계산돼요. 그래도 하나 더 저장할까요?`))return;}setSubmitErr("");const saved={...form,workType,lunchBreak:workType==="parttime"?form.lunchBreak:false,travel:hasTavel?{...travel,...travelCalc,adminConfirmed:false}:(travel.hasDinner?{hasDinner:true,isBizTrip:true,allowance:0,outboundKm:0,returnKm:0,totalKm:0,legs:[],stops:[],isClosedLoop:false,needsConfirm:false,adminConfirmed:true}:null)};const statusMap={fulltime:"풀타임",overtime:"오버타임",parttime:"파트타임",dayoff:"휴무",publicholiday:"퍼블릭홀리데이"};saved.status=statusMap[workType]||"풀타임";onSave(saved);};const otHours=workType==="overtime"?calcHours(form.otStart,form.otEnd):0;return(<ModalPortal><div style={styles.modal}><div style={styles.modalBox}><div style={styles.modalHeader}><h3 style={styles.modalTitle}>{log?"근무일지 수정":"근무일지 등록"}</h3><button style={styles.iconBtn} onClick={onClose}>{Icon.x}</button></div>{isAdmin&&<div style={styles.field}><label style={styles.label}>직원</label><select style={styles.input} value={form.userId} onChange={e=>set("userId",e.target.value)}>{users.filter(u=>u.role==="employee").map(u=><option key={u.id} value={u.id}>{u.name}</option>)}</select></div>}<div style={styles.field}><label style={styles.label}>날짜</label><input type="date" style={styles.input} value={form.date} onChange={e=>set("date",e.target.value)}/></div><div style={styles.field}><label style={styles.label}>근무 유형</label><div style={styles.typeRow}>{WORK_TYPES.map(wt=>(<button key={wt.key} style={{ ...styles.typeBtn,...(workType===wt.key?styles.typeBtnActive:{}) }} onClick={()=>switchType(wt.key)}>{wt.emoji} {wt.label}</button>))}</div></div>{(workType==="fulltime"||workType==="publicholiday")&&<div style={styles.timeInfoBox}><span style={styles.timeInfoIcon}>{workType==="publicholiday"?"🎉":"🕖"}</span><span>{workType==="publicholiday"?"퍼블릭홀리데이":"풀타임"} <strong>{FULLTIME_START} ~ {FULLTIME_END}</strong></span><span style={styles.timeInfoHours}>{fmt(FULLTIME_HOURS)}h</span></div>}{workType==="dayoff"&&<div style={{ ...styles.timeInfoBox,background:"#f5f5f5",borderColor:"#ddd" }}><span style={styles.timeInfoIcon}>🌴</span><span style={{ color:"#888" }}>휴무일 — 근무 없음</span><span style={{ ...styles.timeInfoHours,color:"#aaa" }}>0h</span></div>}{workType==="overtime"&&<><div style={styles.timeInfoBox}><span style={styles.timeInfoIcon}>🕖</span><span>기본 <strong>{FULLTIME_START} ~ {FULLTIME_END}</strong></span><span style={styles.timeInfoHours}>{fmt(FULLTIME_HOURS)}h</span></div><div style={styles.otSection}><label style={styles.label}>추가 근무 시간</label><div style={styles.row2}><div style={{ ...styles.field,flex:1,marginBottom:0 }}><label style={{ ...styles.label,fontSize:10 }}>OT 시작</label><input type="time" style={styles.input} value={form.otStart} onChange={e=>set("otStart",e.target.value)} min={FULLTIME_END} step={1800}/></div><div style={{ ...styles.field,flex:1,marginBottom:0 }}><label style={{ ...styles.label,fontSize:10 }}>OT 종료</label><input type="time" style={styles.input} value={form.otEnd} onChange={e=>set("otEnd",e.target.value)} step={1800}/></div></div>{otHours>0&&<div style={styles.otBadge}>+{fmt(otHours)}h 추가 근무</div>}</div></>}{workType==="parttime"&&(<>
   <div style={styles.row2}>
@@ -5628,14 +5229,29 @@ ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(
 
 </script>
 <script>
-// 부트스트랩: JSX 소스(#src)를 컴파일해 실행.
-//   폰에서 매번 Babel 다운로드+컴파일이 2~4초 → 컴파일 결과를 Cache API 에 소스 해시로 저장해 두고
+// 부트스트랩: 앱 코드 = app/ 폴더의 파일들(아래 순서대로) + 위 #src 에 남은 코드.
+//   전부 이어 붙여 한 덩어리로 컴파일·실행하므로 파일끼리 import/export 없이 서로의 함수를 그대로 씀.
+//   파일을 하나라도 못 받으면 실행하지 않음(반쪽 실행 방지).
+// 컴파일: 폰에서 매번 Babel 다운로드+컴파일이 2~4초 → 결과를 Cache API 에 소스 해시로 저장해 두고
 //   다음부터는 Babel 없이 바로 실행. 소스가 바뀌면(배포) 해시가 달라져 1회만 다시 컴파일.
+// ⚠️ 순서: 맨 바깥에서 바로 실행되는 const 끼리만 순서가 중요 (예: theme 의 styles 는 C 다음).
+var WL_FILES = [
+  "common/base.js",
+  "common/theme.jsx",
+  "common/ui.jsx",
+  "common/travel.jsx"
+];
 var WL_BABEL = "https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js";
 var WL_CACHE = "wl-compiled";
-function wlFail(msg, e) {
+function wlFail(msg, e, retry) {
   var el = document.getElementById("loadmsg");
   el.style.color = "red"; el.textContent = msg;
+  if (retry && !document.getElementById("loadretry")) {
+    var b = document.createElement("button");
+    b.id = "loadretry"; b.textContent = "다시 시도"; b.onclick = _forceUpdate;
+    b.style.cssText = "padding:12px 28px;border:none;border-radius:10px;background:#2E2E2E;color:#fff;font-size:15px;font-weight:700";
+    el.parentNode.appendChild(b);
+  }
   if (e) console.error(e);
 }
 function wlHash(s) {
@@ -5643,45 +5259,130 @@ function wlHash(s) {
   for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   return (h >>> 0).toString(36) + "_" + s.length;
 }
+function wlWait(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
+var wlStarted = false, wlNoCache = false;
 function wlStart(code) {
+  if (wlStarted) return;   // 두 번 실행 방지
+  // 새 버전으로 이동 중이면 기다림 — 이동에 성공하면 이 화면은 사라지고, 실패하면 그때 실행
+  if (_moving) { wlWait(9000).then(function () { wlStart(code); }); return; }
+  wlStarted = true;
   try {
     eval(code);
     document.getElementById("loading").style.display = "none";
     document.getElementById("root").style.display = "block";
-  } catch (e) { wlFail("오류: " + e.message, e); }
+  } catch (e) {
+    try { caches.delete(WL_CACHE).catch(function () {}); } catch (x) {}   // 저장본이 깨졌을 수 있으니 지움 → 다시 시도하면 새로 컴파일
+    wlFail("오류: " + e.message, e, true);
+  }
+}
+// 다음 실행용 저장 (옛 버전 컴파일 결과는 지움). 실패해도 무시.
+function wlSave(code, key) {
+  try {
+    caches.open(WL_CACHE).then(function (c) {
+      return c.keys().then(function (ks) {
+        return Promise.all(ks.filter(function (r) { return r.url !== key; }).map(function (r) { return c.delete(r); }));
+      }).then(function () {
+        return c.put(key, new Response(code, { headers: { "Content-Type": "text/javascript", "X-WL-Build": APP_BUILD } }));
+      });
+    }).catch(function () {});
+  } catch (e) {}
 }
 function wlCompileAndRun(src, key) {
   var s = document.createElement("script");
   s.src = WL_BABEL;
+  var slow = setTimeout(function () { if (!wlStarted) wlFail("인터넷이 느려요. 조금 더 기다리거나 다시 시도해 주세요", null, true); }, 20000);
   s.onload = function () {
+    clearTimeout(slow);
     var code;
     try { code = Babel.transform(src, { presets: ["react"] }).code; }
-    catch (e) { wlFail("오류: " + e.message, e); return; }
+    catch (e) { wlFail("오류: " + e.message, e, true); return; }
     wlStart(code);
-    // 다음 실행용 저장 (옛 버전 컴파일 결과는 지움). 실패해도 무시.
-    try {
-      caches.open(WL_CACHE).then(function (c) {
-        return c.keys().then(function (ks) {
-          return Promise.all(ks.filter(function (r) { return r.url !== key; }).map(function (r) { return c.delete(r); }));
-        }).then(function () {
-          return c.put(key, new Response(code, { headers: { "Content-Type": "text/javascript" } }));
-        });
-      }).catch(function () {});
-    } catch (e) {}
+    wlSave(code, key);
   };
-  s.onerror = function () { wlFail("로딩 실패 — 인터넷 연결을 확인하고 다시 열어주세요"); };
+  s.onerror = function () { clearTimeout(slow); wlFail("로딩 실패 — 인터넷 연결을 확인하고 다시 열어주세요", null, true); };
   document.head.appendChild(s);
 }
+// 파일 하나 받기. 매번 서버에 최신인지 확인(no-cache). 15초 안에 못 받으면 실패로 보고 두 번 더 시도.
+function wlFetchFile(name, tries) {
+  var ac = window.AbortController ? new AbortController() : null;
+  var t = ac && setTimeout(function () { ac.abort(); }, 15000);
+  return fetch("app/" + name + "?v=" + encodeURIComponent(APP_BUILD), { cache: "no-cache", signal: ac ? ac.signal : undefined })
+    .then(function (r) {
+      if (!r.ok) throw new Error(name + " HTTP " + r.status);
+      return r.text().then(function (text) { return { text: text, deploy: r.headers.get("Last-Modified") }; });
+    })
+    .then(function (f) { clearTimeout(t); return f; }, function (e) {
+      clearTimeout(t);
+      if (!tries) throw e;
+      return wlWait(tries === 2 ? 500 : 1500).then(function () { return wlFetchFile(name, tries - 1); });
+    });
+}
+// 모든 파일 받기. GitHub Pages 는 한 번에 배포한 파일의 Last-Modified 가 모두 같음 →
+//   다르면 새 파일과 옛 파일이 섞인 것이므로 잠깐 뒤 다시 받고(최대 3번), 그래도 섞여 있으면 실행하지 않음.
+//   비교 기준: 서버의 최신 index.html, 버전 확인을 못 했으면 지금 열린 index.html 의 배포 시각.
+//   내 컴퓨터에서 시험할 때는 안 봄. 서버 캐시는 10분이면 바뀌므로, 최신 버전인 게 확인됐고 배포한 지 20분이
+//   넘었는데도 다르면 섞인 게 아니라 GitHub 의 시각 표시 방식이 바뀐 것 → 그냥 실행(앱이 영영 안 켜지는 것 방지).
+function wlFetchAll(check, left) {
+  return Promise.all(WL_FILES.map(function (n) { return wlFetchFile(n, 2); }).concat(check)).then(function (fs) {
+    fs.pop();   // check 는 _latestDeploy 가 채워질 때까지 기다리려고 넣은 것
+    if (!/github\.io$/.test(location.hostname)) return fs;
+    var base = Date.parse(_latestDeploy || document.lastModified);
+    if (fs.every(function (f) { return !f.deploy || Date.parse(f.deploy) === base; })) return fs;
+    if (left) return wlWait(1500).then(function () { return wlFetchAll(check, left - 1); });
+    if (_latestDeploy && _latestBuild === APP_BUILD && Date.now() - base > 20 * 60000) { console.warn("app/ 파일의 배포 시각이 서로 다름"); return fs; }
+    throw new Error("app/ 파일이 다른 배포와 섞여 있음");
+  });
+}
+// 폰에 저장된 같은 버전(APP_BUILD)의 컴파일 결과. 없으면 null.
+function wlSavedCode() {
+  if (!window.caches) return Promise.resolve(null);
+  return caches.open(WL_CACHE).then(function (c) { return c.matchAll(); }).then(function (rs) {
+    var r = rs.filter(function (x) { return x.headers.get("X-WL-Build") === APP_BUILD; })[0];
+    return r ? r.text() : null;
+  }).catch(function () { return null; });
+}
+function wlRunSaved(msg, e) {
+  if (wlStarted) return;
+  if (_moving) return wlWait(9000).then(function () { return wlRunSaved(msg, e); });
+  return wlSavedCode().then(function (code) { if (code) wlStart(code); else if (!wlStarted) wlFail(msg, e, true); });
+}
 (function () {
-  var src = document.getElementById("src").textContent;
-  var key = location.origin + "/__wl_compiled/" + wlHash(src);
-  if (!window.caches) { wlCompileAndRun(src, key); return; }
-  caches.open(WL_CACHE)
-    .then(function (c) { return c.match(key); })
-    .then(function (r) { return r ? r.text() : null; })
-    .then(function (code) { if (code) wlStart(code); else wlCompileAndRun(src, key); },
-          function () { wlCompileAndRun(src, key); });
+  // 1) 폰에 같은 버전(APP_BUILD)의 저장본이 있으면 서버를 기다리지 않고 바로 켬. 저장본은 한 버전이 통째로 들어 있어 섞일 일이 없음.
+  //    새 버전이 나왔으면 위 _checkAppUpdate 가 뒤에서 확인해 새 화면으로 넘김.
+  // 2) 없으면(첫 실행·업데이트 직후) 새 버전 확인과 파일 받기가 끝난 뒤에 실행.
+  //    확인이 끝나야 실행하는 이유: 옛 index.html 이 새 app/ 파일과 섞여 돌지 않게. 6초 넘게 걸리면 그냥 진행.
+  var noCache = wlWait(3000).then(function () { wlNoCache = true; return null; });   // 저장소가 3초 동안 답이 없으면 저장본 없이 진행
+  Promise.race([wlSavedCode(), noCache]).then(function (saved) {
+    if (saved) wlStart(saved);
+    wlLoad(!!saved);
+  });
 })();
+// quiet: 이미 저장본으로 켠 상태 → 파일은 뒤에서 확인만 하고, 달라졌으면(버전을 안 올린 배포) 저장본을 지워 다음 실행 때 새로 받게 함
+function wlLoad(quiet) {
+  var check = Promise.race([_startCheck, wlWait(6000).then(function () { return null; })]);
+  var files = wlFetchAll(check, 3);
+  files.catch(function () {});   // 실패 처리는 아래에서
+  check.then(function (state) {
+    // 새 버전 화면으로 이동 중. 9초 뒤에도 여기면 이동 실패 → 저장본으로 켜거나 버튼
+    if (state === "moving" || _moving) return wlWait(9000).then(function () { return wlRunSaved("새 버전을 받지 못했어요. 인터넷 연결을 확인해 주세요"); });
+    if (state === "old") return wlRunSaved("새 버전이 있어요. 아래 버튼을 눌러주세요");
+    return files.then(function (fs) {
+      if (_latestBuild && _latestBuild !== APP_BUILD) return wlRunSaved("새 버전이 있어요. 아래 버튼을 눌러주세요");   // 늦게 온 버전 확인
+      var src = fs.map(function (f) { return f.text; }).join("\n") + document.getElementById("src").textContent;
+      var key = location.origin + "/__wl_compiled/" + wlHash(src);
+      if (!window.caches || (wlNoCache && !quiet)) { if (!quiet) wlCompileAndRun(src, key); return; }
+      return caches.open(WL_CACHE)
+        .then(function (c) {
+          return c.match(key).then(function (r) {
+            if (quiet) return r ? null : c.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return c.delete(k); })); });
+            if (!r) { wlCompileAndRun(src, key); return; }
+            // 앱 코드는 그대로고 버전만 오른 배포 → 저장본을 그대로 쓰고 버전 표시만 갱신
+            return r.text().then(function (code) { if (code) { wlStart(code); wlSave(code, key); } else wlCompileAndRun(src, key); });
+          });
+        }).catch(function () { if (!quiet) wlCompileAndRun(src, key); });
+    }, function (e) { return wlRunSaved("로딩 실패 — 인터넷 연결을 확인해 주세요", e); });
+  });
+}
 </script><script>
 /* 상단 탭 → 맨 위로 스크롤 (아이폰 상태바 탭처럼). 세 앱 공통 코드.
    홈 화면 앱(PWA)이나 안쪽 스크롤 상자에서는 아이폰 기본 기능이 안 먹어서 직접 처리합니다.
