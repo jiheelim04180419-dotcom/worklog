@@ -5262,7 +5262,9 @@ function wlHash(s) {
 function wlWait(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
 var wlStarted = false;
 function wlStart(code) {
-  if (wlStarted || _moving) return;   // 두 번 실행 방지
+  if (wlStarted) return;   // 두 번 실행 방지
+  // 새 버전으로 이동 중이면 기다림 — 이동에 성공하면 이 화면은 사라지고, 실패하면 그때 실행
+  if (_moving) { wlWait(9000).then(function () { wlStart(code); }); return; }
   wlStarted = true;
   try {
     eval(code);
@@ -5338,7 +5340,8 @@ function wlSavedCode() {
 }
 function wlRunSaved(msg, e) {
   if (wlStarted) return;
-  return wlSavedCode().then(function (code) { if (code) wlStart(code); else if (!wlStarted && !_moving) wlFail(msg, e, true); });
+  if (_moving) return wlWait(9000).then(function () { return wlRunSaved(msg, e); });
+  return wlSavedCode().then(function (code) { if (code) wlStart(code); else if (!wlStarted) wlFail(msg, e, true); });
 }
 (function () {
   // 새 버전 확인이 끝난 뒤에 실행 — 옛 index.html 이 새 app/ 파일과 섞여 돌지 않게. 확인이 6초 넘게 걸리면 그냥 진행.
