@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """비서 브리핑 재료 모으기 (읽기 전용). 아침·저녁 브리핑 정기 작업이 실행합니다.
 
-  python3 -I .claude/tools/briefing_data.py            # 전부 (공유 메모 + 미입금 + 미청구 + 메일)
+  python3 -I .claude/tools/briefing_data.py            # 전부 (공용 업무 노트 + 미입금 + 미청구 + 메일)
   python3 -I .claude/tools/briefing_data.py --no-mail  # 메일 빼고
   python3 -I .claude/tools/briefing_data.py --inv "1650"           # 인보이스 찾기 (번호·빌더·주소 일부)
   python3 -I .claude/tools/briefing_data.py --inv "wattle" --full  # 항목(lineItems)까지
@@ -15,6 +15,7 @@ from datetime import date, datetime, timedelta
 from email.utils import parseaddr, parsedate_to_datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import km_notes  # noqa: E402  (공용 업무 노트 읽기)
 import company_notes as cn  # noqa: E402  (같은 폴더, Firebase 서비스 계정 인증 재사용)
 
 TZ = cn.TZ
@@ -223,7 +224,12 @@ def main():
     if a.inv:
         return find_invoices(a.inv, a.full)
     print(f"# 브리핑 재료 — {datetime.now(TZ):%Y-%m-%d %H:%M} (시드니)\n")
-    print("## 회사 공유 메모 (claudeNotes, 진행 중)")
+    print("## 공용 업무 노트 (km-notes 진행중.md)")
+    try:
+        print(km_notes.read_all()["진행중.md"])
+    except Exception as e:
+        print(f"(km-notes 읽기 실패: {e} — 브리핑 맨 위에 적을 것)")
+    print("\n## 민감 메모·임시 메모 (claudeNotes, 진행 중)")
     items = cn.all_items()
     act = sorted(((k, n) for k, n in items.items() if isinstance(n, dict) and n.get("status", "active") == "active"),
                  key=lambda kv: kv[1].get("updatedAt", ""), reverse=True)

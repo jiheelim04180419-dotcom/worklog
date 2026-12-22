@@ -42,7 +42,7 @@ PATHS = {
         "photoApp/entries/<현장ID>": "현장별 게시물 (사진, 메모, 작성자, 날짜, 댓글)",
         "siteBoard / siteBoardMoney / siteBoardQuotePdf": "현장 현황판 (일정, 금액, 견적 PDF)",
     },
-    "Claude 공용": {"claudeNotes": "회사 공유 메모 (company_notes.py로 읽고 쓰기)"},
+    "Claude 공용": {"claudeNotes": "민감 메모 (company_notes.py로 읽고 쓰기). 나머지 회사 기록은 km-notes 저장소 (km_notes.py)"},
 }
 
 

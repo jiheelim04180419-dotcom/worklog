@@ -67,11 +67,14 @@
 - OneDrive 견적 검색 커넥터는 찾기·글자 읽기만 됩니다. 큰 PDF는 채팅에 다시 올리기 어렵습니다.
 - 파일을 올려 줄 수 없으면 "못 한다"로 끝내지 말고, 찾은 파일마다 바로 열리는 링크(Google Drive의 viewUrl)를 목록으로 줍니다.
 
-## 회사 공유 메모 (모든 프로젝트 공통)
-- K&M 개발·조회 등 여러 Claude 프로젝트는 프로젝트 메모리를 서로 못 봅니다. 그래서 회사 공유 메모를 Firebase `claudeNotes`에 둡니다 (앱 화면에는 안 나옴).
-- 세션을 시작하면 먼저 `python3 .claude/tools/company_notes.py`로 진행 중인 메모를 읽습니다.
-- 대화로만 알 수 있는 것 말고, 회사가 알아야 하고 회사에 영향이 있는 사실·결정·진행 중인 일(빌더 합의, 청구 계획, 지급 규칙, 분쟁 마감일 등)을 알게 되면 그 자리에서 `add` / `update --append`로 적고, 끝난 일은 `done`으로 표시합니다. `--by`에 프로젝트 이름을 적습니다.
-- 공유 메모에도 비밀번호·키·토큰·계좌/BSB·보험/정책 번호는 적지 않습니다. 이 파일(공개 저장소)에는 메모 내용이나 금액을 옮기지 않습니다.
+## 공용 업무 노트 km-notes (모든 프로젝트·Muse 공통)
+- 회사 기록은 비공개 저장소 `km-notes` 한 곳에 둡니다. Claude와 Muse가 같이 읽고 씁니다. 규칙은 그 저장소의 README.md가 기준입니다.
+- 세션을 시작하면 먼저 `python3 -I .claude/tools/km_notes.py`로 규칙과 진행 중인 일을, `python3 -I .claude/tools/company_notes.py`로 민감 메모와 임시 메모를 읽습니다. 빌더·현장 일이면 `show 빌더`, `show Baseline`처럼 자세한 기록도, 못 찾으면 `search 단어`도 봅니다.
+- 대화로만 알 수 있는 것 말고, 회사가 알아야 하고 회사에 영향이 있는 사실·결정·진행 중인 일(빌더 합의, 청구 계획, 지급 규칙, 분쟁 마감일 등)을 알게 되면 그 자리에서 적습니다: `km_notes.py start` → 출력된 폴더의 파일을 고침 → `km_notes.py publish "무엇을 고쳤는지"`. PR과 머지는 도구가 합니다.
+  - 지금 할 일·마감·끝난 일은 `진행중.md`(담당자별), 자세한 경과는 `상세/` 파일, 계속 쓰는 규칙은 `업무규칙.md`·`빌더.md`에 적습니다. "바뀐 것 없음"은 적지 않습니다.
+- 직원 개인 정보(산재·비자·급여·수퍼·숙소·사고)의 이름과 자세한 내용은 km-notes에 적지 않습니다. 이것만 Firebase `claudeNotes`에 `python3 .claude/tools/company_notes.py`(`add` / `update --append` / `done`)로 적고, km-notes에는 이름 없이 할 일과 날짜만 적습니다.
+- km-notes에 저장이 안 되면 company_notes.py에 `--topic 임시`로 적고, 저장이 안 됐다고 알립니다. 임시 메모를 보면 km-notes로 옮기고 `done` 합니다.
+- 어디에도 비밀번호·키·토큰·TFN·계좌/BSB·보험/정책 번호는 적지 않습니다. 이 저장소(공개)에는 노트 내용이나 금액을 옮기지 않습니다.
 - 아침·저녁 비서 브리핑(정기 작업)은 `.claude/routines/briefing.md` 절차를 따르고, 재료는 `python3 -I .claude/tools/briefing_data.py`로 모읍니다. 두 프로젝트(개발·조회)가 같은 파일을 씁니다.
 - 매시간 새 메일 알림(정기 작업)은 `.claude/routines/mail-watch.md` 절차와 `.claude/tools/mail_watch.py`를 씁니다 (개발·조회 공용, 상태는 각 프로젝트 폴더).
 - 월말 청구 마감 알림(정기 작업)은 `.claude/routines/claim-deadline.md` 절차와 `.claude/tools/claim_deadlines.py`를 씁니다 (25일 마감은 21일, 말일 마감은 3일 전, 주말이면 앞 금요일).

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""K&M 회사 공유 메모 (Firebase `claudeNotes`) — 모든 Claude 프로젝트가 같이 읽고 쓰는 메모.
+"""K&M 민감 메모 (Firebase `claudeNotes`) — 직원 개인 정보처럼 km-notes에 적지 않는 것만 둡니다.
 
-대화로만 알 수 있는 것 말고, 회사가 알아야 하고 회사에 영향이 있는 사실·결정·진행 중인 일을 적습니다.
+2026-12-22부터 회사 기록은 km-notes 저장소가 기준입니다 (km_notes.py). km-notes에 저장이 안 될 때만 임시로 여기에 적습니다.
 비밀번호·키·토큰·계좌/BSB·보험/정책 번호는 절대 적지 않습니다.
 
   company_notes.py                      진행 중(active) 메모 전체 출력 (세션 시작 때)
