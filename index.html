@@ -21,11 +21,12 @@
 // ⚠️ app/ 폴더의 파일만 고쳤을 때도 이 값을 올릴 것 (앱 코드는 app/ 파일 + 아래 #src 로 나뉘어 있음).
 const APP_BUILD = '2026-12-22-01';
 // index.html 앞부분만 Range 로 가져와 최신 APP_BUILD 추출. ?_=타임스탬프 + no-store 로 캐시 우회.
+var _latestBuild = null;    // 서버의 최신 APP_BUILD
 var _latestDeploy = null;   // 서버에 지금 올라가 있는 배포 시각 (파일 섞임 확인용)
 function _fetchLatestBuild(){
   return fetch(location.pathname + '?_=' + Date.now(), { cache: 'no-store', headers: { 'Range': 'bytes=0-3000' } })
     .then(function(r){ _latestDeploy = r.headers.get('Last-Modified'); return (r.ok || r.status === 206) ? r.text() : ''; })
-    .then(function(html){ var m = html.match(/APP_BUILD\s*=\s*'([^']+)'/); return m ? m[1] : null; });
+    .then(function(html){ var m = html.match(/APP_BUILD\s*=\s*'([^']+)'/); return _latestBuild = m ? m[1] : null; });
 }
 // 새 버전으로 이동하면 true, 이번 세션에 이미 시도해서 안 하면 false.
 // iOS 홈화면 웹클립은 location.reload() 로 옛 캐시가 안 깨짐 → 다른 URL(?v=빌드)로 이동시켜 캐시미스 유도.
@@ -39,6 +40,8 @@ function _applyUpdate(latest){
   } catch(e){}
   _moving = true;
   location.replace(location.pathname + '?v=' + encodeURIComponent(latest));
+  // 8초 뒤에도 이 화면이면 이동 실패(인터넷 끊김) → 다음 확인 때 다시 이동할 수 있게 되돌림
+  setTimeout(function(){ _moving = false; try { sessionStorage.removeItem(key); } catch(e){} }, 8000);
   return true;
 }
 // 결과: 'ok' 지금이 최신 · 'moving' 새 버전으로 이동 중 · 'old' 새 버전이 있는데 이동을 이미 시도함 · null 확인 못 함
@@ -5282,14 +5285,16 @@ function wlSave(code, key) {
 function wlCompileAndRun(src, key) {
   var s = document.createElement("script");
   s.src = WL_BABEL;
+  var slow = setTimeout(function () { if (!wlStarted) wlFail("인터넷이 느려요. 조금 더 기다리거나 다시 시도해 주세요", null, true); }, 20000);
   s.onload = function () {
+    clearTimeout(slow);
     var code;
     try { code = Babel.transform(src, { presets: ["react"] }).code; }
     catch (e) { wlFail("오류: " + e.message, e, true); return; }
     wlStart(code);
     wlSave(code, key);
   };
-  s.onerror = function () { wlFail("로딩 실패 — 인터넷 연결을 확인하고 다시 열어주세요", null, true); };
+  s.onerror = function () { clearTimeout(slow); wlFail("로딩 실패 — 인터넷 연결을 확인하고 다시 열어주세요", null, true); };
   document.head.appendChild(s);
 }
 // 파일 하나 받기. 매번 서버에 최신인지 확인(no-cache). 15초 안에 못 받으면 실패로 보고 두 번 더 시도.
@@ -5310,7 +5315,8 @@ function wlFetchFile(name, tries) {
 // 모든 파일 받기. GitHub Pages 는 한 번에 배포한 파일의 Last-Modified 가 모두 같음 →
 //   다르면 새 파일과 옛 파일이 섞인 것이므로 잠깐 뒤 다시 받고(최대 3번), 그래도 섞여 있으면 실행하지 않음.
 //   비교 기준: 서버의 최신 index.html, 버전 확인을 못 했으면 지금 열린 index.html 의 배포 시각.
-//   내 컴퓨터에서 시험할 때는 안 봄. "다시 시도"를 누른 뒤(?v=숫자13자리)에도 다르면 배포 방식이 바뀐 것으로 보고 그냥 실행.
+//   내 컴퓨터에서 시험할 때는 안 봄. 서버 캐시는 10분이면 바뀌므로, 최신 버전인 게 확인됐고 배포한 지 20분이
+//   넘었는데도 다르면 섞인 게 아니라 GitHub 의 시각 표시 방식이 바뀐 것 → 그냥 실행(앱이 영영 안 켜지는 것 방지).
 function wlFetchAll(check, left) {
   return Promise.all(WL_FILES.map(function (n) { return wlFetchFile(n, 2); }).concat(check)).then(function (fs) {
     fs.pop();   // check 는 _latestDeploy 가 채워질 때까지 기다리려고 넣은 것
@@ -5318,7 +5324,7 @@ function wlFetchAll(check, left) {
     var base = Date.parse(_latestDeploy || document.lastModified);
     if (fs.every(function (f) { return !f.deploy || Date.parse(f.deploy) === base; })) return fs;
     if (left) return wlWait(1500).then(function () { return wlFetchAll(check, left - 1); });
-    if (/[?&]v=\d{13}$/.test(location.search)) { console.warn("app/ 파일의 배포 시각이 서로 다름"); return fs; }
+    if (_latestDeploy && _latestBuild === APP_BUILD && Date.now() - base > 20 * 60000) { console.warn("app/ 파일의 배포 시각이 서로 다름"); return fs; }
     throw new Error("app/ 파일이 다른 배포와 섞여 있음");
   });
 }
@@ -5331,6 +5337,7 @@ function wlSavedCode() {
   }).catch(function () { return null; });
 }
 function wlRunSaved(msg, e) {
+  if (wlStarted) return;
   return wlSavedCode().then(function (code) { if (code) wlStart(code); else if (!wlStarted && !_moving) wlFail(msg, e, true); });
 }
 (function () {
@@ -5341,10 +5348,12 @@ function wlRunSaved(msg, e) {
   // 인터넷이 약해 4초 안에 못 켜면, 폰에 저장된 같은 버전이 있을 때 그것으로 먼저 켬 (새 버전이 확인되면 뒤에 자동 전환)
   wlWait(4000).then(function () { return wlStarted || _moving ? null : wlSavedCode(); }).then(function (code) { if (code) wlStart(code); });
   check.then(function (state) {
-    if (state === "moving" || _moving) return;   // 새 버전 화면으로 이동 중
+    // 새 버전 화면으로 이동 중. 9초 뒤에도 여기면 이동 실패 → 저장본으로 켜거나 버튼
+    if (state === "moving" || _moving) return wlWait(9000).then(function () { return wlRunSaved("새 버전을 받지 못했어요. 인터넷 연결을 확인해 주세요"); });
     if (state === "old") return wlRunSaved("새 버전이 있어요. 아래 버튼을 눌러주세요");
     return files.then(function (fs) {
       if (wlStarted) return;
+      if (_latestBuild && _latestBuild !== APP_BUILD) return wlRunSaved("새 버전이 있어요. 아래 버튼을 눌러주세요");   // 늦게 온 버전 확인
       var src = fs.map(function (f) { return f.text; }).join("\n") + document.getElementById("src").textContent;
       var key = location.origin + "/__wl_compiled/" + wlHash(src);
       if (!window.caches) { wlCompileAndRun(src, key); return; }
