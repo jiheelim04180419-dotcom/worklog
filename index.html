@@ -5260,7 +5260,7 @@ function wlHash(s) {
   return (h >>> 0).toString(36) + "_" + s.length;
 }
 function wlWait(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
-var wlStarted = false;
+var wlStarted = false, wlNoCache = false;
 function wlStart(code) {
   if (wlStarted) return;   // 두 번 실행 방지
   // 새 버전으로 이동 중이면 기다림 — 이동에 성공하면 이 화면은 사라지고, 실패하면 그때 실행
@@ -5270,7 +5270,10 @@ function wlStart(code) {
     eval(code);
     document.getElementById("loading").style.display = "none";
     document.getElementById("root").style.display = "block";
-  } catch (e) { wlFail("오류: " + e.message, e, true); }
+  } catch (e) {
+    try { caches.delete(WL_CACHE).catch(function () {}); } catch (x) {}   // 저장본이 깨졌을 수 있으니 지움 → 다시 시도하면 새로 컴파일
+    wlFail("오류: " + e.message, e, true);
+  }
 }
 // 다음 실행용 저장 (옛 버전 컴파일 결과는 지움). 실패해도 무시.
 function wlSave(code, key) {
@@ -5348,7 +5351,8 @@ function wlRunSaved(msg, e) {
   //    새 버전이 나왔으면 위 _checkAppUpdate 가 뒤에서 확인해 새 화면으로 넘김.
   // 2) 없으면(첫 실행·업데이트 직후) 새 버전 확인과 파일 받기가 끝난 뒤에 실행.
   //    확인이 끝나야 실행하는 이유: 옛 index.html 이 새 app/ 파일과 섞여 돌지 않게. 6초 넘게 걸리면 그냥 진행.
-  wlSavedCode().then(function (saved) {
+  var noCache = wlWait(3000).then(function () { wlNoCache = true; return null; });   // 저장소가 3초 동안 답이 없으면 저장본 없이 진행
+  Promise.race([wlSavedCode(), noCache]).then(function (saved) {
     if (saved) wlStart(saved);
     wlLoad(!!saved);
   });
@@ -5366,14 +5370,14 @@ function wlLoad(quiet) {
       if (_latestBuild && _latestBuild !== APP_BUILD) return wlRunSaved("새 버전이 있어요. 아래 버튼을 눌러주세요");   // 늦게 온 버전 확인
       var src = fs.map(function (f) { return f.text; }).join("\n") + document.getElementById("src").textContent;
       var key = location.origin + "/__wl_compiled/" + wlHash(src);
-      if (!window.caches) { wlCompileAndRun(src, key); return; }
+      if (!window.caches || (wlNoCache && !quiet)) { if (!quiet) wlCompileAndRun(src, key); return; }
       return caches.open(WL_CACHE)
         .then(function (c) {
           return c.match(key).then(function (r) {
             if (quiet) return r ? null : c.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return c.delete(k); })); });
             if (!r) { wlCompileAndRun(src, key); return; }
             // 앱 코드는 그대로고 버전만 오른 배포 → 저장본을 그대로 쓰고 버전 표시만 갱신
-            return r.text().then(function (code) { wlStart(code); wlSave(code, key); });
+            return r.text().then(function (code) { if (code) { wlStart(code); wlSave(code, key); } else wlCompileAndRun(src, key); });
           });
         }).catch(function () { if (!quiet) wlCompileAndRun(src, key); });
     }, function (e) { return wlRunSaved("로딩 실패 — 인터넷 연결을 확인해 주세요", e); });
