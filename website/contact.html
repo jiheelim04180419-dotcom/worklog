@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Contact · K&amp;M Tiling</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="K&M Tiling Pty Ltd: wall and floor tiling and waterproofing for builders across Bathurst, Orange and Central West NSW.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,500..900&family=DM+Serif+Display&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="mark" href="index.html" aria-label="K&amp;M Tiling home"><b>K<i>&amp;</i>M</b><span>TILING</span></a>
+    <nav class="links" aria-label="Main"><a href="about.html">About</a><a href="services.html">Services</a><a href="projects.html">Projects</a><a href="contact.html" aria-current="page">Contact</a></nav>
+    <a class="btn btn-amber" href="contact.html">Request a quote</a>
+  </div>
+</header>
+<section class="pagehead">
+  <div class="wrap">
+    <p class="eyebrow" style="color:var(--amber)">Contact</p>
+    <h1>Send us your plans for a quote</h1>
+    <p class="lede">Builders, developers and homeowners welcome. Include the address, the tile schedule and when you need us on site.</p>
+  </div>
+</section>
+<main>
+<section class="contact">
+  <div class="wrap">
+    <div>
+      <dl class="cinfo" style="margin-top:0">
+        <div><dt>Phone</dt><dd>0402 595 744 · 0422 048 463</dd></div>
+        <div><dt>Email</dt><dd>info@knmtilingbathurst.com</dd></div>
+        <div><dt>Office</dt><dd>10/51 Hampden Park Rd, Kelso NSW 2795</dd></div>
+        <div><dt>Hours</dt><dd>Mon–Fri 7:00–15:30</dd></div>
+        <div><dt>Instagram</dt><dd>@knmtilingptyltd</dd></div>
+      </dl>
+    </div>
+    <form class="quote" id="quote" novalidate>
+      <label>Name<input id="q-name" name="name" autocomplete="name" required></label>
+      <label>Company / builder<input id="q-co" name="company" autocomplete="organization"></label>
+      <label>Phone<input id="q-phone" name="phone" type="tel" autocomplete="tel"></label>
+      <label>Email<input id="q-email" name="email" type="email" autocomplete="email" required></label>
+      <label class="full">Site address<input id="q-addr" name="address" placeholder="e.g. Lot 13 Wheelers Lane, Dubbo"></label>
+      <label>Job type<select id="q-type" name="type"><option>New home</option><option>Multi-residential</option><option>Commercial</option><option>Renovation</option><option>Waterproofing only</option><option>Pool / outdoor</option></select></label>
+      <label>Start date<input id="q-start" name="start" type="month"></label>
+      <label class="full">Details<textarea id="q-msg" name="message" placeholder="Number of wet areas, tile sizes, who supplies tile"></textarea></label>
+      <p class="formnote">Plans can be emailed after we reply.</p>
+      <button class="btn btn-amber" type="submit">Send enquiry</button>
+      <p id="sent" hidden>Your email app should now open with the enquiry filled in. Press send there. If nothing opened, email us at info@knmtilingbathurst.com.</p>
+    </form>
+  </div>
+</section>
+<section class="block">
+  <div class="wrap"><dl class="creds">
+      <div><dt>Company</dt><dd>K&amp;M Tiling Pty Ltd</dd></div>
+      <div><dt>ABN</dt><dd>51 624 778 196</dd></div>
+      <div><dt>NSW contractor licence</dt><dd>357903C<small class="sub">Wall &amp; Floor Tiler</small></dd></div>
+      <div><dt>Public liability</dt><dd>$20M cover</dd></div>
+    </dl></div>
+</section>
+</main>
+<script>
+document.getElementById('quote').addEventListener('submit',function(e){
+  e.preventDefault();
+  var v=function(id){return (document.getElementById(id).value||'').trim();};
+  if(!v('q-name')||!v('q-email')){alert('Please enter your name and email.');return;}
+  var body=['Name: '+v('q-name'),'Company: '+v('q-co'),'Phone: '+v('q-phone'),'Email: '+v('q-email'),
+    'Site address: '+v('q-addr'),'Job type: '+v('q-type'),'Start: '+v('q-start'),'','Details:',v('q-msg')].join('\n');
+  var subj='Website enquiry - '+v('q-name')+(v('q-addr')?' - '+v('q-addr'):'');
+  location.href='mailto:info@knmtilingbathurst.com?subject='+encodeURIComponent(subj)+'&body='+encodeURIComponent(body);
+  document.getElementById('sent').hidden=false;
+});
+</script>
+<footer>
+  <div class="wrap">
+    <span>© 2026 K&amp;M Tiling Pty Ltd · ABN 51 624 778 196 · NSW contractor licence 357903C</span>
+    <span><a href="https://www.instagram.com/knmtilingptyltd/" rel="noopener">Instagram @knmtilingptyltd</a> · Kelso · Bathurst · Orange · Central West NSW</span>
+  </div>
+</footer>
+<script>
+try{history.scrollRestoration='manual'}catch(e){}
+if(!location.hash){window.scrollTo(0,0);addEventListener('load',function(){window.scrollTo(0,0)});addEventListener('pageshow',function(){window.scrollTo(0,0)});}
+</script>
+</body>
+</html>
