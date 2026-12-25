@@ -22,7 +22,7 @@
 // 🔄 앱 셸 자동 업데이트 (service worker 없이). iOS 홈화면 standalone 앱은 meta no-cache 를
 // 무시하고 옛 index.html 스냅샷을 계속 띄움 → 새 버전 감지 시 1회 강제 reload.
 // ⚠️ 배포할 때 코드가 바뀌면 이 APP_BUILD 값을 반드시 올릴 것 (예: 날짜+일련번호).
-const APP_BUILD = '2026-12-17-03';
+const APP_BUILD = '2026-12-25-01';
 // index.html 앞부분만 Range 로 가져와 최신 APP_BUILD 추출(700KB 통다운로드 회피, 단일 소스 유지).
 // ?_=타임스탬프 + no-store 로 캐시 우회. CDN 이 206 미지원이면 200(전체)이라도 파싱은 됨.
 function _fetchLatestBuild(){
@@ -7634,7 +7634,7 @@ async function _buildStatementBytes(inv, b, co) {
   const pdfDoc = await PDFLib.PDFDocument.load(await tplResp.arrayBuffer());
   const form = pdfDoc.getForm();
   const fill = (name,val)=>{ try{ form.getTextField(name).setText(String(val??'')); }catch(e){} };
-  fill('subcontractor', co.name); fill('subcontractor address', addr); fill('ABN', co.abn);
+  fill('subcontractor', invCoName(co, inv)); fill('subcontractor address', addr); fill('ABN', co.abn);
   fill('business name of principal contractor', b.statementName||b.name||''); fill('ABN2', b.abn||'');
   fill('contract number/identifier', contractRef);
   fill('dd1',fd);fill('mm1',fm);fill('yy1',fy); fill('dd2',td);fill('mm2',tm);fill('yy2',ty); fill('dd3',pd);fill('mm3',pm);fill('yy3',py);
@@ -7779,6 +7779,22 @@ async function _renascentStatement(inv, b) {
     }
     // 2) 날짜 — 템플릿의 점선 위에 그림 (baseline y≈123)
     page.drawText(dateStr, { x: 74, y: 123, size: 12, font, color: rgb(0, 0, 0) });
+    // 3) 회사 이름 — 템플릿에 옛 이름(K&M Tiling Bathurst PTY LTD)이 주석(FreeText)으로 들어 있음.
+    //    이름 변경 후 인보이스면 그 주석을 지우고 새 이름을 같은 자리에 씀.
+    const _co = companies.find(c => c.id === inv.companyId) || companies[0] || {};
+    const coNm = invCoName(_co, inv);
+    if (coNm && !/Bathurst/i.test(coNm)) {
+      const annots = page.node.Annots();
+      if (annots) {
+        for (let i = annots.size() - 1; i >= 0; i--) {
+          const an = annots.lookup(i);
+          const ct = an && an.get && an.get(PDFLib.PDFName.of('Contents'));
+          const txt = ct && ct.decodeText ? ct.decodeText() : '';
+          if (/K&M Tiling Bathurst/i.test(txt)) annots.remove(i);
+        }
+      }
+      page.drawText(coNm, { x: 232, y: 637, size: 12, font, color: rgb(0, 0, 0) });
+    }
 
     const out = await pdfDoc.save();
     const blob = new Blob([out], { type: 'application/pdf' });
@@ -7854,7 +7870,7 @@ async function openSubcontractorStatement(invId) {
       try { form.getTextField(name).setText(String(val ?? '')); }
       catch (e) { console.warn('필드 누락:', name, e.message); }
     };
-    fill('subcontractor', co.name);
+    fill('subcontractor', invCoName(co, inv));
     fill('subcontractor address', addr);
     fill('ABN', co.abn);
     fill('business name of principal contractor', b.statementName || b.name || '');
@@ -7970,7 +7986,7 @@ p{margin-bottom:10pt;font-size:10pt}
 <p style="font-weight:700;font-size:10pt;border-bottom:1px solid #000;padding-bottom:3pt;margin-top:14pt">SUBCONTRACTOR'S STATEMENT <span style="font-weight:400;font-size:9pt">(Refer to the back of this form for Notes, period of Statement retention, and Offences under various Acts.)</span></p>
 
 <div class="section" style="margin-top:10pt">
-  Subcontractor: <span class="fill-long">${esc(co.name)}</span> &nbsp; ABN: <span class="fill">${esc(co.abn)}</span><br/>
+  Subcontractor: <span class="fill-long">${esc(invCoName(co, inv))}</span> &nbsp; ABN: <span class="fill">${esc(co.abn)}</span><br/>
   <span class="note">(Business name)</span>
 </div>
 <div class="section">
