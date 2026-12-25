@@ -8374,7 +8374,7 @@ function printInvoiceBXBT(inv, co, b) {
         ? (parseFloat(it.qty) || 0)
         : (parseFloat(it.qty) || 1);
       const unitEx = parseFloat(it.unitPrice) || 0;
-      const lineEx = qty * unitEx;
+      const lineEx = round2(qty * unitEx);
       
       // For BXBT, build flat description (no grouping)
       let desc = it.desc || '';
@@ -8687,7 +8687,7 @@ function printInvoiceKM(inv, co, b) {
           ? (parseFloat(it.qty) || 0)
           : (parseFloat(it.qty) || 1);
         const unitEx = parseFloat(it.unitPrice) || 0;
-        const lineEx = qty * unitEx;
+        const lineEx = round2(qty * unitEx);
         
         let desc = it.desc || '';
         // Materials: 사용자가 편집한 desc 우선 (편집화면과 동일), 비었을 때만 breakdown 자동요약
