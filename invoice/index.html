@@ -22,7 +22,7 @@
 // 🔄 앱 셸 자동 업데이트 (service worker 없이). iOS 홈화면 standalone 앱은 meta no-cache 를
 // 무시하고 옛 index.html 스냅샷을 계속 띄움 → 새 버전 감지 시 1회 강제 reload.
 // ⚠️ 배포할 때 코드가 바뀌면 이 APP_BUILD 값을 반드시 올릴 것 (예: 날짜+일련번호).
-const APP_BUILD = '2026-12-25-01';
+const APP_BUILD = '2026-12-25-02';
 // index.html 앞부분만 Range 로 가져와 최신 APP_BUILD 추출(700KB 통다운로드 회피, 단일 소스 유지).
 // ?_=타임스탬프 + no-store 로 캐시 우회. CDN 이 206 미지원이면 200(전체)이라도 파싱은 됨.
 function _fetchLatestBuild(){
@@ -8374,7 +8374,7 @@ function printInvoiceBXBT(inv, co, b) {
         ? (parseFloat(it.qty) || 0)
         : (parseFloat(it.qty) || 1);
       const unitEx = parseFloat(it.unitPrice) || 0;
-      const lineEx = qty * unitEx;
+      const lineEx = round2(qty * unitEx);
       
       // For BXBT, build flat description (no grouping)
       let desc = it.desc || '';
@@ -8453,7 +8453,7 @@ function printInvoiceBXBT(inv, co, b) {
     let discTaxEx = 0, discNoTaxEx = 0;
     items.forEach(it => {
       const q = isProgBX ? (parseFloat(it.qty)||0) : (parseFloat(it.qty)||1);
-      const ex = q * (parseFloat(it.unitPrice)||0);
+      const ex = round2(q * (parseFloat(it.unitPrice)||0));
       if (it.noTax) rawNoTaxEx += ex; else rawTaxEx += ex;
       if (it.discount) {
         const cut = ex * discPctBX / 100;
@@ -8644,10 +8644,13 @@ function printInvoiceKM(inv, co, b) {
       const qty = isProgressType
         ? (parseFloat(it.qty) || 0)
         : (parseFloat(it.qty) || 1);
-      const ex = qty * (parseFloat(it.unitPrice) || 0);
+      // 라인마다 센트로 반올림 (화면·저장 금액 getInvoiceAmount 와 같은 방식 — 안 그러면 1센트 차이)
+      const ex = round2(qty * (parseFloat(it.unitPrice) || 0));
       if (it.noTax) nonTaxableEx += ex;
       else taxableEx += ex;
     });
+    taxableEx = round2(taxableEx);
+    nonTaxableEx = round2(nonTaxableEx);
     
     // Second pass: group by SECTION (빌딩/층) → then by ROOM → items
     // sections: [{name, roomGroups: [{key, room, items: [...]}, ...]}, ...]
@@ -8684,7 +8687,7 @@ function printInvoiceKM(inv, co, b) {
           ? (parseFloat(it.qty) || 0)
           : (parseFloat(it.qty) || 1);
         const unitEx = parseFloat(it.unitPrice) || 0;
-        const lineEx = qty * unitEx;
+        const lineEx = round2(qty * unitEx);
         
         let desc = it.desc || '';
         // Materials: 사용자가 편집한 desc 우선 (편집화면과 동일), 비었을 때만 breakdown 자동요약
@@ -8780,7 +8783,7 @@ function printInvoiceKM(inv, co, b) {
     items.forEach(it => {
       if (!it.discount) return;
       const q = isProgressType ? (parseFloat(it.qty)||0) : (parseFloat(it.qty)||1);
-      const exLine = q * (parseFloat(it.unitPrice)||0);
+      const exLine = round2(q * (parseFloat(it.unitPrice)||0));
       const cut = round2(exLine * discPct / 100);
       if (it.noTax) discNonTaxableKM += cut;
       else          discTaxableKM    += cut;
@@ -8803,7 +8806,7 @@ function printInvoiceKM(inv, co, b) {
   // Recompute final amounts (after discount)
   taxableEx    = round2(taxableEx    - discTaxableKM);
   nonTaxableEx = round2(nonTaxableEx - discNonTaxableKM);
-  const sub = taxableEx + nonTaxableEx;
+  const sub = round2(taxableEx + nonTaxableEx);
   const tax = round2(taxableEx * 0.1);
   const amt = round2(sub + tax);
 
